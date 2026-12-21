@@ -240,6 +240,16 @@ export class GhostController {
     audio.play('scream', 0.75, 0.85);
   }
 
+  private huntDurationSec = 18;
+  private huntSpeedMult = 1.0;
+  private mirrorSpeedMult = 1.0;
+
+  public configureRun(huntDurationSec: number, huntSpeedMult: number, mirrorSpeedMult: number): void {
+    this.huntDurationSec = huntDurationSec;
+    this.huntSpeedMult = huntSpeedMult;
+    this.mirrorSpeedMult = mirrorSpeedMult;
+  }
+
   public triggerCursedHunt(
     audio: AudioManager,
     callbacks: { onToast: (msg: string, spooky?: boolean) => void; onLog: (entry: string) => void }
@@ -407,7 +417,7 @@ export class GhostController {
 
     const spiritSightActive = isUsingMirror || isBetweenLegs;
     if (spiritSightActive && hasMirrorVision && distToHaunted < (isBetweenLegs ? 12.5 : 9.5)) {
-      this.mirrorFocusTimer += dt * (isBetweenLegs ? 2.1 : 1.0);
+      this.mirrorFocusTimer += dt * (isBetweenLegs ? 2.1 : 1.0) * this.mirrorSpeedMult;
     } else {
       this.mirrorFocusTimer = Math.max(0, this.mirrorFocusTimer - dt * 1.4);
     }
@@ -540,17 +550,17 @@ export class GhostController {
       if (detected) {
         this.lastKnownPlayerPos = new THREE.Vector3(playerPos.x, 0.08, playerPos.z);
         targetPos = this.lastKnownPlayerPos;
-        moveSpeed = this.ghost.huntSpeed;
+        moveSpeed = this.ghost.huntSpeed * this.huntSpeedMult;
       } else if (this.lastKnownPlayerPos) {
         targetPos = this.lastKnownPlayerPos;
-        moveSpeed = this.ghost.huntSpeed * 0.85;
+        moveSpeed = this.ghost.huntSpeed * 0.85 * this.huntSpeedMult;
         if (this.root.position.distanceTo(targetPos) < 0.8) {
           this.lastKnownPlayerPos = null;
           this.huntPatrolTarget = this.pickRandomPatrolPoint();
         }
       } else {
         targetPos = this.huntPatrolTarget;
-        moveSpeed = this.ghost.huntSpeed * 0.68;
+        moveSpeed = this.ghost.huntSpeed * 0.68 * this.huntSpeedMult;
         if (this.root.position.distanceTo(targetPos) < 0.9) {
           this.huntPatrolTarget = this.pickRandomPatrolPoint();
         }
@@ -650,7 +660,7 @@ export class GhostController {
         this.huntWarningActive = false;
         this.isHunting = true;
         this.playerDetectedDuringHunt = false;
-        this.huntTimer = 16;
+        this.huntTimer = this.huntDurationSec;
         this.blinkTimer = 0.25;
         this.blinkVisible = true;
         this.lastKnownPlayerPos = null;

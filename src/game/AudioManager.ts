@@ -127,30 +127,43 @@ export class AudioManager {
 
     this.started = true;
     this.startNightDrone();
-    await this.preloadAll();
-    this.startAtmosphereBeds();
+    // Preload atmosphere beds immediately, then stream remaining SFX gently in background
+    void this.preloadAll();
+  }
+
+  private async fetchAndDecode(name: SfxName): Promise<void> {
+    if (!this.ctx || this.buffers.has(name)) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch(`assets/sfx/${name}.mp3`);
+        if (!resp.ok) {
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 120));
+          continue;
+        }
+        const arr = await resp.arrayBuffer();
+        if (this.ctx) {
+          const buf = await this.ctx.decodeAudioData(arr);
+          this.buffers.set(name, buf);
+        }
+        return;
+      } catch {
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 120));
+      }
+    }
   }
 
   private async preloadAll(): Promise<void> {
     if (!this.ctx) return;
-    const batchSize = 4;
-    for (let i = 0; i < SFX_LIST.length; i += batchSize) {
-      const slice = SFX_LIST.slice(i, i + batchSize);
-      await Promise.all(
-        slice.map(async (name) => {
-          try {
-            const resp = await fetch(`assets/sfx/${name}.mp3`);
-            if (!resp.ok) return;
-            const arr = await resp.arrayBuffer();
-            if (this.ctx) {
-              const buf = await this.ctx.decodeAudioData(arr);
-              this.buffers.set(name, buf);
-            }
-          } catch {
-            // Non-fatal if a single audio file fails
-          }
-        })
-      );
+    // Prioritize indoor/outdoor ambience loops so beds start immediately
+    await Promise.all([this.fetchAndDecode('wood_murmur'), this.fetchAndDecode('dead_forest')]);
+    this.startAtmosphereBeds();
+
+    const remaining = SFX_LIST.filter((n) => n !== 'wood_murmur' && n !== 'dead_forest');
+    const batchSize = 3;
+    for (let i = 0; i < remaining.length; i += batchSize) {
+      const slice = remaining.slice(i, i + batchSize);
+      await Promise.all(slice.map((name) => this.fetchAndDecode(name)));
+      await new Promise((r) => setTimeout(r, 45));
     }
   }
 

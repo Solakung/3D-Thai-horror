@@ -47,38 +47,90 @@
     <!-- Title / Start Screen -->
     <section id="title-screen" class="screen-overlay active">
       <img src="assets/textures/lobby_cover.jpg" alt="" class="title-bg-art" />
-      <div class="title-panel">
-        <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
-        <h1 class="game-title">เรือนอาถรรพ์</h1>
-        <p class="title-subtitle">
-          คุณกับเพื่อนวัยรุ่นแอบเข้ามาลองของที่บ้านไม้ร้างกลางดึกโดย<strong>ไม่พึ่งเครื่องมือไฮเทค</strong>
-          — ใช้เพียงตะเกียง ธูป ขันน้ำมนต์ แป้งข้าวสารเสก กระจกโบราณ และผ้ายันต์
-          เพื่อสืบให้ได้ว่าดวงวิญญาณในบ้านหลังนี้คือ<strong>ผีตนใด</strong> ก่อนที่ขวัญจะแตกสลาย
-        </p>
+      <div class="title-panel lobby-panel">
+        <div class="lobby-header">
+          <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
+          <h1 class="game-title">เรือนอาถรรพ์</h1>
+          <p class="title-subtitle">
+            ล่าท้าผีบ้านไม้ร้างแบบ<strong>ไร้เทคโนโลยี</strong> — พึ่งเพียงของขลังและความเชื่อไทยเพื่อสืบหาชนิดผีก่อนขวัญจะดับสูญ
+          </p>
+        </div>
 
-        <div class="squad-row" id="squad-slots">
-          <div class="squad-slot filled">
-            <span class="slot-role">หัวหน้าแก๊ง (คุณ)</span>
-            <span class="slot-name">ผู้ล่าท้าผี #1</span>
+        <!-- Live Saved Profile Stats Bar -->
+        <div class="lobby-stats-bar" id="lobby-stats-bar">
+          <div class="lobby-stat-chip">
+            <span class="stat-label">ออกล่า</span>
+            <strong id="stat-nights">0 คืน</strong>
           </div>
-          <div class="squad-slot npc">
-            <span class="slot-role">เฝ้าศาลหน้าบ้าน</span>
-            <span class="slot-name">น้ำฟ้า (NPC)</span>
+          <div class="lobby-stat-chip">
+            <span class="stat-label">ระบุถูก</span>
+            <strong id="stat-wins">0 คืน</strong>
           </div>
-          <div class="squad-slot npc">
-            <span class="slot-role">เฝ้าของขลัง</span>
-            <span class="slot-name">บาส (NPC)</span>
+          <div class="lobby-stat-chip">
+            <span class="stat-label">ชนะติดกัน</span>
+            <strong id="stat-streak">0</strong>
           </div>
-          <div class="squad-slot npc">
-            <span class="slot-role">ดูต้นทาง</span>
-            <span class="slot-name">มายด์ (NPC)</span>
+          <div class="lobby-stat-chip accent">
+            <span class="stat-label">ทำเนียบผี</span>
+            <strong id="stat-bestiary">0 / 6 ตน</strong>
           </div>
         </div>
-        <p class="coop-note">โหมดเล่นคนเดียว (โครงสร้างพร้อมรองรับ Co-op สูงสุด 4 คนในอนาคต)</p>
+
+        <!-- Lobby Setup Grid: Left (Name + Loadout) | Right (Difficulty + Squad) -->
+        <div class="lobby-setup-grid">
+          <div class="lobby-col">
+            <div class="lobby-section-label">
+              <span>ชื่อนักล่าท้าผี (ผู้เล่น #1)</span>
+            </div>
+            <input
+              type="text"
+              id="lobby-player-name"
+              class="lobby-name-input"
+              maxlength="20"
+              placeholder="ตั้งชื่อตัวละครของคุณ..."
+              value="ผู้ล่าท้าผี #1"
+            />
+
+            <div class="lobby-section-label" style="margin-top: 12px">
+              <span>เลือกสายความถนัด &amp; ของขลังติดตัว</span>
+            </div>
+            <div class="lobby-option-list" id="lobby-loadout-list"></div>
+          </div>
+
+          <div class="lobby-col">
+            <div class="lobby-section-label">
+              <span>เลือกคืนอาถรรพ์ (ระดับความยาก)</span>
+            </div>
+            <div class="lobby-option-list" id="lobby-difficulty-list"></div>
+
+            <div class="lobby-section-label" style="margin-top: 12px">
+              <span>แก๊งวัยรุ่นหน้าศาล (พร้อมขยาย Co-op 4 คน)</span>
+            </div>
+            <div class="squad-row compact" id="squad-slots">
+              <div class="squad-slot filled">
+                <span class="slot-role">หัวหน้าแก๊ง</span>
+                <span class="slot-name" id="lobby-local-slot-name">ผู้ล่าท้าผี #1</span>
+              </div>
+              <div class="squad-slot npc">
+                <span class="slot-role">เฝ้าศาล</span>
+                <span class="slot-name">น้ำฟ้า</span>
+              </div>
+              <div class="squad-slot npc">
+                <span class="slot-role">เฝ้าของขลัง</span>
+                <span class="slot-name">บาส</span>
+              </div>
+              <div class="squad-slot npc">
+                <span class="slot-role">ดูต้นทาง</span>
+                <span class="slot-name">มายด์</span>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <div class="title-actions">
           <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
-          <button id="btn-toggle-guide" class="btn-ghost">คู่มือของขลัง & การบังคับ</button>
+          <button id="btn-open-bestiary" class="btn-secondary">📖 ทำเนียบผี (<span id="btn-bestiary-count">0/6</span>)</button>
+          <button id="btn-toggle-guide" class="btn-ghost">คู่มือการเล่น</button>
         </div>
 
         <div id="loading-status" class="loading-status">กำลังเตรียมเรือนร้างและของขลัง...</div>
@@ -89,22 +141,21 @@
               <h3>การบังคับ</h3>
               <ul>
                 <li><kbd>W A S D</kbd> เดินสำรวจ / <kbd>Shift</kbd> วิ่งหนี</li>
-                <li><kbd>เมาส์</kbd> หันมองรอบตัว</li>
-                <li><kbd>1 – 6</kbd> เลือกของขลังในมือ</li>
+                <li><kbd>เมาส์</kbd> หันมองรอบตัว / <kbd>1 – 6</kbd> เลือกของขลัง</li>
                 <li><kbd>คลิกซ้าย</kbd> หรือ <kbd>F</kbd> ใช้งาน / วางของขลัง</li>
-                <li><kbd>คลิกขวาค้าง</kbd> ส่องกระจก / ก้มมองลอดหว่างขา</li>
-                <li><kbd>E</kbd> เปิด-ปิดประตู / คุยเพื่อน / ส่งคำตอบที่โต๊ะหน้าศาล</li>
+                <li><kbd>คลิกขวาค้าง</kbd> ส่องกระจก / <kbd>C</kbd> ก้มมองลอดหว่างขา</li>
+                <li><kbd>E</kbd> เปิดประตู / หลบในตู้เสื้อผ้า / ไหว้ศาล / เล่นผีถ้วยแก้ว / สะกดหม้อ</li>
                 <li><kbd>J</kbd> หรือ <kbd>Tab</kbd> เปิดสมุดบันทึกหมอผี</li>
-                <li><kbd>มือถือ</kbd> จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มขวาใช้ของ/เปิดประตู</li>
+                <li><kbd>มือถือ</kbd> จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มขวาใช้งาน</li>
               </ul>
             </div>
             <div>
-              <h3>วิธีระบุชนิดผี</h3>
+              <h3>วิธีระบุชนิดผี &amp; เอาชีวิตรอด</h3>
               <ul>
                 <li>ผีแต่ละตนมี<strong>หลักฐานอาถรรพ์ 3 อย่าง</strong>ไม่ซ้ำกัน</li>
-                <li>สังเกต<strong>ห้องที่ผีสิงอยู่</strong> แล้วนำธูป ขันน้ำมนต์ แป้ง และกระจกไปทดลอง</li>
-                <li>เปิดสมุด (<kbd>J</kbd>) เพื่อติ๊กหลักฐาน ตัดช้อยส์ และเลือกชื่อผี</li>
-                <li>เดินกลับมาที่<strong>โต๊ะจุดรวมพลหน้าศาลพระภูมิ</strong> กด <kbd>E</kbd> เพื่อสรุปผล!</li>
+                <li>ไหว้ศาลพระภูมิก่อนเข้าบ้านเพื่อรับบัฟ <strong>“เจ้าที่คุ้มครอง”</strong></li>
+                <li>เมื่อได้ยินเสียงหมาหอน ผีจะออกล่า — รีบหนีไปหลบใน<strong>ตู้เสื้อผ้าโบราณ</strong>แล้วดับตะเกียง!</li>
+                <li>ได้หลักฐานครบ 3 อย่างแล้ว กลับมาส่งคำตอบที่โต๊ะหน้าศาลหรือในสมุด (<kbd>J</kbd>)</li>
               </ul>
             </div>
           </div>
@@ -327,6 +378,44 @@
       </div>
     </div>
 
+    <!-- Ghost Bestiary Modal (สมุดทำเนียบผี 6 ตน & สถิติในเครื่อง) -->
+    <div id="bestiary-overlay" class="screen-overlay hidden">
+      <div class="modal-card bestiary-card">
+        <div class="bestiary-header">
+          <div>
+            <p class="title-eyebrow" style="margin-bottom: 2px">บันทึกการสืบสวนอาถรรพ์ (บันทึกอัตโนมัติในเครื่อง)</p>
+            <h2>📖 สมุดทำเนียบผีไทย</h2>
+          </div>
+          <button id="btn-close-bestiary" class="btn-close" aria-label="ปิดทำเนียบผี">✕ ปิด</button>
+        </div>
+
+        <div class="bestiary-summary-bar">
+          <div class="bestiary-progress-wrap">
+            <div class="bestiary-progress-label">
+              <span>ปลดล็อกทำเนียบผี</span>
+              <strong id="bestiary-progress-text">0 / 6 ตน</strong>
+            </div>
+            <div class="bestiary-progress-track">
+              <div class="bestiary-progress-fill" id="bestiary-progress-fill"></div>
+            </div>
+          </div>
+          <div class="bestiary-lifetime-stats">
+            <span>เล่นแล้ว <strong id="bstat-played">0</strong></span>
+            <span>รอดชีวิต <strong id="bstat-survived">0</strong></span>
+            <span>ระบุถูก <strong id="bstat-won">0</strong></span>
+            <span>ชนะติดกันสูงสุด <strong id="bstat-best">0</strong></span>
+          </div>
+        </div>
+
+        <div id="bestiary-grid" class="bestiary-grid"></div>
+
+        <div class="bestiary-footer">
+          <span class="bestiary-tip">ระบุชนิดผีให้ถูกต้องเพื่อปลดล็อกประวัติ ตำนาน และหลักฐานทั้ง 3 อย่าง</span>
+          <button id="btn-reset-stats" class="btn-danger-ghost">ล้างสถิติและทำเนียบผี</button>
+        </div>
+      </div>
+    </div>
+
     <!-- End / Result Modal -->
     <div id="result-overlay" class="screen-overlay hidden">
       <div class="modal-card result-card">
@@ -336,6 +425,7 @@
         <div id="result-details" class="result-details"></div>
         <div class="modal-actions">
           <button id="btn-play-again" class="btn-primary">ล่าท้าผีคืนต่อไป (สุ่มผีใหม่)</button>
+          <button id="btn-back-lobby" class="btn-ghost">กลับหน้า Lobby</button>
         </div>
       </div>
     </div>

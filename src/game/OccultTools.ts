@@ -404,6 +404,8 @@ export class OccultToolsManager {
     this.handGroup.add(obj);
   }
 
+  private evidenceSpeedMult = 1.0;
+
   public setActiveTool(id: ToolId): void {
     this.activeTool = id;
     for (const [key, obj] of this.toolMeshes) {
@@ -411,19 +413,25 @@ export class OccultToolsManager {
     }
   }
 
-  public resetAll(): void {
+  public resetAll(loadout?: {
+    extraIncense: number;
+    extraHolyWater: number;
+    extraYant: number;
+    evidenceSpeedMult: number;
+  }): void {
+    this.evidenceSpeedMult = loadout?.evidenceSpeedMult ?? 1.0;
     this.counts = {
       lantern: 1,
-      incense: 3,
-      holy_water: 2,
+      incense: 3 + (loadout?.extraIncense ?? 0),
+      holy_water: 2 + (loadout?.extraHolyWater ?? 0),
       powder: 3,
       mirror: 1,
-      yant: 2,
+      yant: 2 + (loadout?.extraYant ?? 0),
     };
     this.lanternLit = true;
     this.flameAnomalyActive = false;
     this.flameExposureTimer = 0;
-    this.flameNextTrigger = 5.5 + Math.random() * 3.5;
+    this.flameNextTrigger = (5.5 + Math.random() * 3.5) / this.evidenceSpeedMult;
     this.flameBurstRemaining = 0;
     this.flameNotified = false;
     while (this.worldContainer.children.length > 0) {
@@ -488,7 +496,7 @@ export class OccultToolsManager {
       emberMat,
       anomalyTriggered: false,
       notified: false,
-      triggerDelay: 8 + Math.random() * 6,
+      triggerDelay: (8 + Math.random() * 6) / this.evidenceSpeedMult,
       timer: 0,
     });
     return true;
@@ -546,7 +554,7 @@ export class OccultToolsManager {
       bubbles,
       anomalyTriggered: false,
       notified: false,
-      triggerDelay: 10 + Math.random() * 7,
+      triggerDelay: (10 + Math.random() * 7) / this.evidenceSpeedMult,
       timer: 0,
     });
     return true;
@@ -607,7 +615,7 @@ export class OccultToolsManager {
       riceGrains,
       anomalyTriggered: false,
       notified: false,
-      triggerDelay: 9 + Math.random() * 6,
+      triggerDelay: (9 + Math.random() * 6) / this.evidenceSpeedMult,
       timer: 0,
     });
     return true;

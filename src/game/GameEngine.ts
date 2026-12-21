@@ -10,6 +10,13 @@ import {
   TOOL_ORDER,
 } from './ghostData';
 import { OccultToolsManager } from './OccultTools';
+import {
+  DIFFICULTIES,
+  getDifficultyConfig,
+  getLoadoutConfig,
+  LOADOUTS,
+  ProfileManager,
+} from './ProfileManager';
 import type {
   EvidenceId,
   GhostId,
@@ -27,6 +34,7 @@ export class GameEngine {
   private clock = new THREE.Clock();
 
   private audio = new AudioManager();
+  private profileMgr = new ProfileManager();
   private worldBuilder = new WorldBuilder();
   private world!: WorldHandles;
   private tools: OccultToolsManager;
@@ -97,6 +105,12 @@ export class GameEngine {
   private elOuijaSanityFill = document.getElementById('ouija-sanity-fill')!;
   private elOuijaTrembleWarn = document.getElementById('ouija-tremble-warn')!;
   private elResult = document.getElementById('result-overlay')!;
+  private elBestiary = document.getElementById('bestiary-overlay')!;
+  private elBestiaryGrid = document.getElementById('bestiary-grid')!;
+  private elLobbyNameInput = document.getElementById('lobby-player-name') as HTMLInputElement;
+  private elLobbyLocalSlotName = document.getElementById('lobby-local-slot-name')!;
+  private elLobbyLoadoutList = document.getElementById('lobby-loadout-list')!;
+  private elLobbyDifficultyList = document.getElementById('lobby-difficulty-list')!;
   private elLoading = document.getElementById('loading-status')!;
   private elRoomName = document.getElementById('room-name')!;
   private elRoomDot = document.getElementById('room-dot')!;
@@ -159,6 +173,7 @@ export class GameEngine {
     this.bindUI();
     this.bindInputs();
     this.bindTouchControls();
+    this.renderLobbyUI();
     this.renderJournalUI();
   }
 
@@ -234,11 +249,15 @@ export class GameEngine {
   }
 
   public async startNewNight(enterPlaying = true): Promise<void> {
+    const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
+    const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
+
     this.state = this.createInitialState();
+    this.state.players.local.name = this.profileMgr.profile.playerName;
     this.playerPos.set(0, 1.65, 13.8);
     this.yaw = 0;
     this.pitch = 0;
-    this.sanity = 100;
+    this.sanity = diff.startSanity;
     this.playerRoom = 'yard';
     this.mirrorHeldRight = false;
     this.mirrorToggleTool = false;
@@ -249,7 +268,7 @@ export class GameEngine {
     this.faintTimer = 0;
     this.lowSanityWarned = false;
     this.panicBreathCooldown = 0;
-    this.spiritPrayLeft = 2;
+    this.spiritPrayLeft = diff.spiritPrays + loadout.extraSpiritPrays;
     this.prayedBeforeEntering = false;
     this.enteredHouseOnce = false;
     this.blessingTimer = 0;
@@ -290,7 +309,8 @@ export class GameEngine {
       d.pivot.rotation.y = d.closedAngle;
     }
 
-    this.tools.resetAll();
+    this.tools.resetAll(loadout);
+    this.ghostCtrl.configureRun(diff.huntDurationSec, diff.huntSpeedMult, loadout.mirrorSpeedMult);
     const ghostDef = getGhostById(this.state.ghostId);
     await this.ghostCtrl.spawnForNight(ghostDef);
     this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
@@ -304,7 +324,10 @@ export class GameEngine {
     if (enterPlaying) {
       this.setPhase('playing');
       this.lockPointer();
-      this.showToast('คืนวันโกนเริ่มขึ้นแล้ว... แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!', false);
+      this.showToast(
+        `${diff.name} (${diff.badge}) • ${loadout.name} — แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!`,
+        false
+      );
     }
   }
 
@@ -514,15 +537,37 @@ export class GameEngine {
   private bindUI(): void {
     this.elStartBtn.addEventListener('click', async () => {
       if (!this.assetsReady) return;
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      this.renderLobbyUI();
       await this.audio.init();
-      this.setPhase('playing');
-      this.lockPointer();
-      this.showToast(
-        this.isTouchDevice
-          ? 'แวะไหว้ศาลหน้าบ้านก่อนเข้าเรือนนะ! จอยซ้ายเดิน • ปัดขวาหันกล้อง'
-          : 'ก้าวเข้าสู่เขตเรือนร้าง... แวะไหว้ศาลพระภูมิหน้าบ้านก่อนเข้าประตูจะช่วยคุ้มครองขวัญ!',
-        false
-      );
+      await this.startNewNight(true);
+    });
+
+    this.elLobbyNameInput.addEventListener('input', () => {
+      const val = this.elLobbyNameInput.value.trim().slice(0, 20);
+      this.elLobbyLocalSlotName.textContent = val || 'ผู้ล่าท้าผี #1';
+    });
+
+    this.elLobbyNameInput.addEventListener('change', () => {
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      this.renderLobbyUI();
+    });
+
+    document.getElementById('btn-open-bestiary')!.addEventListener('click', () => {
+      this.renderBestiaryUI();
+      this.elBestiary.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-close-bestiary')!.addEventListener('click', () => {
+      this.elBestiary.classList.add('hidden');
+    });
+
+    document.getElementById('btn-reset-stats')!.addEventListener('click', () => {
+      if (window.confirm('ยืนยันล้างสถิติการล่าผีและทำเนียบผีทั้งหมดในเครื่องนี้หรือไม่?')) {
+        this.profileMgr.resetStats();
+        this.renderLobbyUI();
+        this.renderBestiaryUI();
+      }
     });
 
     document.getElementById('btn-ouija-near')!.addEventListener('click', () => void this.askOuija('near'));
@@ -586,6 +631,11 @@ export class GameEngine {
       void this.startNewNight(true);
     });
 
+    document.getElementById('btn-back-lobby')!.addEventListener('click', () => {
+      this.renderLobbyUI();
+      this.setPhase('title');
+    });
+
     // Hotbar slot click / tap support
     document.querySelectorAll<HTMLElement>('.hotbar-slot').forEach((slotEl) => {
       slotEl.addEventListener('click', (e) => {
@@ -603,6 +653,126 @@ export class GameEngine {
         this.lockPointer();
       }
     });
+  }
+
+  private renderLobbyUI(): void {
+    const p = this.profileMgr.profile;
+
+    // Name input & local squad slot
+    if (document.activeElement !== this.elLobbyNameInput) {
+      this.elLobbyNameInput.value = p.playerName;
+    }
+    this.elLobbyLocalSlotName.textContent = p.playerName;
+
+    // Stats bar
+    const elNights = document.getElementById('stat-nights');
+    const elWins = document.getElementById('stat-wins');
+    const elStreak = document.getElementById('stat-streak');
+    const elBestiary = document.getElementById('stat-bestiary');
+    const elBestiaryBtnCount = document.getElementById('btn-bestiary-count');
+
+    if (elNights) elNights.textContent = `${p.nightsPlayed} คืน`;
+    if (elWins) elWins.textContent = `${p.nightsWon} คืน`;
+    if (elStreak) elStreak.textContent = `${p.currentStreak}`;
+    if (elBestiary) elBestiary.textContent = `${p.discoveredGhosts.length} / ${GHOSTS.length} ตน`;
+    if (elBestiaryBtnCount) elBestiaryBtnCount.textContent = `${p.discoveredGhosts.length}/${GHOSTS.length}`;
+
+    // Loadout cards
+    this.elLobbyLoadoutList.innerHTML = '';
+    for (const lo of LOADOUTS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lobby-option-card${p.loadout === lo.id ? ' selected' : ''}`;
+      btn.innerHTML = `
+        <div class="lobby-opt-top">
+          <span class="lobby-opt-title">${lo.icon} ${lo.name}</span>
+          <span class="lobby-opt-badge">${lo.shortPerk}</span>
+        </div>
+        <div class="lobby-opt-desc">${lo.desc}</div>
+      `;
+      btn.addEventListener('click', () => {
+        this.profileMgr.setLoadout(lo.id);
+        this.renderLobbyUI();
+      });
+      this.elLobbyLoadoutList.appendChild(btn);
+    }
+
+    // Difficulty cards
+    this.elLobbyDifficultyList.innerHTML = '';
+    for (const d of DIFFICULTIES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lobby-option-card${p.difficulty === d.id ? ' selected' : ''}`;
+      btn.innerHTML = `
+        <div class="lobby-opt-top">
+          <span class="lobby-opt-title">${d.name}</span>
+          <span class="lobby-opt-badge diff-${d.id}">${d.badge}</span>
+        </div>
+        <div class="lobby-opt-desc">${d.desc}</div>
+      `;
+      btn.addEventListener('click', () => {
+        this.profileMgr.setDifficulty(d.id);
+        this.renderLobbyUI();
+      });
+      this.elLobbyDifficultyList.appendChild(btn);
+    }
+  }
+
+  private renderBestiaryUI(): void {
+    const p = this.profileMgr.profile;
+    const unlockedCount = p.discoveredGhosts.length;
+    const pct = Math.round((unlockedCount / GHOSTS.length) * 100);
+
+    const elProgText = document.getElementById('bestiary-progress-text');
+    const elProgFill = document.getElementById('bestiary-progress-fill');
+    const elPlayed = document.getElementById('bstat-played');
+    const elSurvived = document.getElementById('bstat-survived');
+    const elWon = document.getElementById('bstat-won');
+    const elBest = document.getElementById('bstat-best');
+
+    if (elProgText) elProgText.textContent = `${unlockedCount} / ${GHOSTS.length} ตน`;
+    if (elProgFill) elProgFill.style.width = `${pct}%`;
+    if (elPlayed) elPlayed.textContent = `${p.nightsPlayed}`;
+    if (elSurvived) elSurvived.textContent = `${p.nightsSurvived}`;
+    if (elWon) elWon.textContent = `${p.nightsWon}`;
+    if (elBest) elBest.textContent = `${p.bestStreak}`;
+
+    this.elBestiaryGrid.innerHTML = '';
+    for (const ghost of GHOSTS) {
+      const unlocked = p.discoveredGhosts.includes(ghost.id);
+      const card = document.createElement('article');
+      card.className = `bestiary-entry${unlocked ? '' : ' locked'}`;
+      if (unlocked) {
+        const evHtml = ghost.evidence
+          .map((eid) => `<span class="bestiary-ev-tag">${getEvidenceById(eid).shortName}</span>`)
+          .join('');
+        card.innerHTML = `
+          <div class="bestiary-entry-head">
+            <span class="bestiary-entry-name">${ghost.name}</span>
+            <span class="bestiary-status-pill">✓ บันทึกแล้ว</span>
+          </div>
+          <div class="bestiary-entry-title">${ghost.title}</div>
+          <p class="bestiary-entry-lore">${ghost.lore}</p>
+          <div class="bestiary-entry-hint">${ghost.behaviorHint}</div>
+          <div class="bestiary-ev-row">${evHtml}</div>
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="bestiary-entry-head">
+            <span class="bestiary-entry-name">??? (ยังไม่เปิดเผย)</span>
+            <span class="bestiary-status-pill">🔒 ล็อกอยู่</span>
+          </div>
+          <div class="bestiary-entry-title">${ghost.title}</div>
+          <p class="bestiary-entry-lore">ระบุชนิดดวงวิญญาณตนนี้ให้ถูกต้องในคืนล่าท้าผี เพื่อปลดล็อกประวัติตำนานและหลักฐานอาถรรพ์ทั้งหมด</p>
+          <div class="bestiary-ev-row">
+            <span class="bestiary-ev-tag">???</span>
+            <span class="bestiary-ev-tag">???</span>
+            <span class="bestiary-ev-tag">???</span>
+          </div>
+        `;
+      }
+      this.elBestiaryGrid.appendChild(card);
+    }
   }
 
   private bindTouchControls(): void {
@@ -1207,6 +1377,10 @@ export class GameEngine {
       ? getGhostById(this.state.selectedGhostGuess)
       : null;
     const isCorrect = outcome === 'submitted' && guessedGhost?.id === actualGhost.id;
+    const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
+    const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
+    const { newlyDiscovered } = this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
+    this.renderLobbyUI();
 
     const badge = document.getElementById('result-badge')!;
     const title = document.getElementById('result-title')!;
@@ -1214,21 +1388,21 @@ export class GameEngine {
     const details = document.getElementById('result-details')!;
 
     if (outcome === 'fainted') {
-      badge.textContent = 'ภารกิจล้มเหลว • ขวัญกระเจิงจนหมดสติ';
-      title.innerHTML = `คุณสติแตกจนสลบไปในเรือนร้าง!`;
-      summary.textContent = `ความหวาดกลัวถาโถมจนขวัญของคุณหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวคุณออกมา (วิญญาณในบ้านคือ "${actualGhost.name}")`;
+      badge.textContent = `ภารกิจล้มเหลว • ${diff.name} (${diff.badge})`;
+      title.innerHTML = `${this.profileMgr.profile.playerName} สติแตกจนสลบไปในเรือนร้าง!`;
+      summary.textContent = `ความหวาดกลัวถาโถมจนขวัญหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวออกมา (วิญญาณในบ้านคือ "${actualGhost.name}")`;
     } else if (outcome === 'caught') {
-      badge.textContent = 'ภารกิจล้มเหลว • ถูกอาถรรพ์กลืนกิน';
+      badge.textContent = `ภารกิจล้มเหลว • ${diff.name} (${diff.badge})`;
       title.innerHTML = `คุณถูก <span style="white-space:nowrap">"${actualGhost.name}"</span> เล่นงาน!`;
       summary.textContent =
         'เพื่อนๆ หน้าศาลพระภูมิได้ยินเสียงกรีดร้องก่อนที่ไฟตะเกียงในบ้านจะดับมืดลงทั้งหมด...';
     } else if (isCorrect) {
-      badge.textContent = 'ภารกิจสำเร็จ • ล่าท้าผีรอดปลอดภัย';
+      badge.textContent = `ภารกิจสำเร็จ • ${diff.name} (${diff.badge})`;
       title.innerHTML = `ระบุตัวตน <span style="white-space:nowrap">"${actualGhost.name}"</span> ถูกต้อง!`;
       summary.textContent =
-        'คุณและเพื่อนๆ รีบพากันวิ่งหนีออกจากเรือนไม้ร้างได้ทันก่อนรุ่งสาง พร้อมหลักฐานอาถรรพ์ครบถ้วน!';
+        `${this.profileMgr.profile.playerName} และเพื่อนๆ รีบพากันวิ่งหนีออกจากเรือนไม้ร้างได้ทันก่อนรุ่งสาง พร้อมหลักฐานอาถรรพ์ครบถ้วน!`;
     } else {
-      badge.textContent = 'ระบุชนิดผีผิดพลาด';
+      badge.textContent = `ระบุชนิดผีผิดพลาด • ${diff.name} (${diff.badge})`;
       title.innerHTML = `คำตอบยังไม่ถูก — ความจริงคือ <span style="white-space:nowrap">"${actualGhost.name}"</span>`;
       summary.textContent = `คุณทายว่าเป็น "${guessedGhost?.name ?? 'ไม่ได้เลือก'}" แต่ดวงวิญญาณที่สิงอยู่ในบ้านหลังนี้แท้จริงแล้วคือ ${actualGhost.name}`;
     }
@@ -1236,12 +1410,17 @@ export class GameEngine {
     const evNames = actualGhost.evidence.map((id) => getEvidenceById(id).name).join(' • ');
     const mins = Math.floor(this.state.elapsedSeconds / 60);
     const secs = Math.floor(this.state.elapsedSeconds % 60);
+    const unlockHtml = newlyDiscovered
+      ? `<div class="result-unlock-banner">📖 ปลดล็อกทำเนียบผีใหม่: "${actualGhost.name}" (${this.profileMgr.profile.discoveredGhosts.length}/${GHOSTS.length} ตน)</div>`
+      : '';
 
     details.innerHTML = `
+      <div><strong>นักล่า:</strong> ${this.profileMgr.profile.playerName} (${loadout.icon} ${loadout.name}) • <strong>ระดับ:</strong> ${diff.name} (${diff.badge})</div>
       <div><strong>ชนิดผีที่แท้จริง:</strong> ${actualGhost.name} (${actualGhost.title})</div>
       <div><strong>ห้องที่ผีสิงอยู่:</strong> ${this.ghostCtrl.hauntedRoom.name}</div>
       <div><strong>หลักฐานทั้ง 3 อย่าง:</strong> ${evNames}</div>
       <div><strong>เวลาที่ใช้:</strong> ${mins} นาที ${secs} วินาที • <strong>ขวัญคงเหลือ:</strong> ${Math.round(this.sanity)}%</div>
+      ${unlockHtml}
     `;
 
     this.setPhase('ended');
@@ -1379,12 +1558,15 @@ export class GameEngine {
     if (room.safe) {
       this.sanity = Math.min(100, this.sanity + dt * 1.8);
     } else {
+      const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
+      const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
       let drain = this.tools.lanternLit ? 0.58 : 1.5;
       if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.5;
       if (isUsingMirror) drain += 1.65;
       if (this.isBetweenLegs) drain += 2.35;
       if (this.blessingTimer > 0) drain *= 0.72;
       if (this.disrespectedShrine) drain *= 1.25;
+      drain *= diff.sanityDrainMult * loadout.sanityDrainMult;
       this.sanity = Math.max(0, this.sanity - drain * dt);
     }
 
@@ -1743,7 +1925,8 @@ export class GameEngine {
           }
         );
 
-        const activityMult = this.disrespectedShrine ? 1.25 : 1.0;
+        const diffCfg = getDifficultyConfig(this.profileMgr.profile.difficulty);
+        const activityMult = (this.disrespectedShrine ? 1.25 : 1.0) * diffCfg.activityMult;
         this.ghostCtrl.update(
           dt,
           time,
@@ -1763,7 +1946,8 @@ export class GameEngine {
             onToast: (m, sp) => this.showToast(m, sp),
             onLog: (entry) => this.addLog(entry),
             onSanityDrop: (amt) => {
-              this.sanity = Math.max(0, this.sanity - amt);
+              const lo = getLoadoutConfig(this.profileMgr.profile.loadout);
+              this.sanity = Math.max(0, this.sanity - amt * lo.sanityDrainMult);
               this.elDamageFlash.classList.add('flash');
               setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
             },
@@ -1796,7 +1980,10 @@ export class GameEngine {
       // Gradual fear increase while sitting at the Phi Thuai Kaeo board!
       this.state.elapsedSeconds += dt;
       if (!this.ouijaBroken) {
-        const drainRate = this.ouijaBusy ? 3.2 : 2.3;
+        const diffCfg = getDifficultyConfig(this.profileMgr.profile.difficulty);
+        const loCfg = getLoadoutConfig(this.profileMgr.profile.loadout);
+        const drainRate =
+          (this.ouijaBusy ? 3.2 : 2.3) * diffCfg.sanityDrainMult * loCfg.sanityDrainMult;
         this.sanity = Math.max(4, this.sanity - drainRate * dt);
         const s = Math.round(this.sanity);
         this.elOuijaSanityVal.textContent = s <= 45 ? `${s}% (มือสั่น!)` : `${s}%`;
