@@ -322,14 +322,26 @@ export class GhostController {
     const hasMirrorVision = this.ghost.evidence.includes('mirror_vision');
     const hasPoltergeist = this.ghost.evidence.includes('poltergeist');
 
-    // Update Haunted Radio glow & periodic static if turned on by ghost
+    // Update Haunted Radio glow & periodic static / broken music box if turned on by ghost
     world.radioLight.intensity = world.radioOn ? 1.1 + Math.sin(time * 16) * 0.35 : 0;
     if (world.radioOn && playerRoom !== 'yard') {
       this.radioStaticCooldown -= dt;
       if (this.radioStaticCooldown <= 0) {
-        this.radioStaticCooldown = 4.2 + Math.random() * 2.5;
-        if (playerPos.distanceTo(world.radioGroup.position) < 11) {
-          audio.playRadioStatic(1.4);
+        this.radioStaticCooldown = 5.4 + Math.random() * 3.0;
+        if (playerPos.distanceTo(world.radioGroup.position) < 12) {
+          if (Math.random() < 0.55) {
+            audio.playSpatial(
+              'haunted_musicbox',
+              world.radioGroup.position.x,
+              world.radioGroup.position.z,
+              playerPos.x,
+              playerPos.z,
+              15,
+              0.62
+            );
+          } else {
+            audio.playRadioStatic(1.4);
+          }
         }
       }
     }
@@ -350,6 +362,7 @@ export class GhostController {
           world.creepyDoll.rotation.y = targetRot;
         } else if (dot > 0.72 && distDoll < 4.5 && !this.dollMovedNoticed && time > 12) {
           this.dollMovedNoticed = true;
+          audio.play('child_laugh', 0.65);
           audio.play('object_move', 0.45);
           callbacks.onToast('เอ๊ะ... ตุ๊กตานางรำบนแท่นมันหันหน้ามาจ้องคุณตั้งแต่เมื่อไหร่?!', true);
         }
@@ -374,7 +387,7 @@ export class GhostController {
         this.isManifested = true;
         this.manifestMode = 'stare';
         this.manifestTimer = 1.8;
-        audio.play('jumpscare', 0.9);
+        audio.play('pmh_jumpscare', 0.95);
         audio.play('breath_ear', 1.0);
         callbacks.onSanityDrop(18);
         callbacks.onToast('คุณเผลอหันหลังไปตามเสียงเรียก!! เงาร่างผีจ้องประชิดหน้า!', true);
@@ -539,8 +552,9 @@ export class GhostController {
 
       // Catch check only if very close AND not safely behind a closed door in another room
       if (distToPlayer < 1.15 && (!blockedByDoor || ghostRoom === playerRoom)) {
-        audio.play('jumpscare', 1.0);
-        audio.play('hit', 0.9);
+        audio.play('pmh_jumpscare', 1.0);
+        audio.play('body_fall', 0.95);
+        audio.play('hit', 0.85);
         this.isHunting = false;
         this.playerDetectedDuringHunt = false;
         this.setAnimState('idle');
@@ -775,7 +789,16 @@ export class GhostController {
     if (!world.radioOn && roll < 0.58) {
       world.radioOn = true;
       audio.playRadioStatic(2.2);
-      callbacks.onToast('แกรก... ซ่าาา... วิทยุเก่าบนโต๊ะกลางห้องโถงเปิดติดขึ้นเอง!', true);
+      audio.playSpatial(
+        'haunted_musicbox',
+        world.radioGroup.position.x,
+        world.radioGroup.position.z,
+        playerPos.x,
+        playerPos.z,
+        18,
+        0.58
+      );
+      callbacks.onToast('แกรก... ซ่าาา... วิทยุเก่าบนโต๊ะกลางห้องโถงเปิดเพลงกล่องดนตรีหลอนขึ้นเอง!', true);
       return;
     }
 
@@ -783,8 +806,8 @@ export class GhostController {
     if (this.dontLookBackTimer <= 0 && playerRoom !== 'porch' && roll < 0.72) {
       this.dontLookBackTimer = 4.0;
       this.dontLookBackStartYaw = playerYaw;
-      audio.play('whisper_2', 0.95);
-      audio.play('distorted_voice', 0.65);
+      audio.play('passing_whisper', 0.95);
+      audio.play('distorted_voice', 0.55);
       callbacks.onToast(
         'มีเสียงกระซิบเรียกชื่อคุณมาจากข้างหลัง... (ห้ามหันกลับไปมองเด็ดขาด!)',
         true
@@ -792,14 +815,29 @@ export class GhostController {
       return;
     }
 
-    // 5. Creepy whisper / door knock / floor creak
-    if (roll < 0.8) {
-      const sounds = ['whisper_1', 'door_knock', 'floor_creak_1'] as const;
+    // 5. Creepy whispers, 3 knocks, dragging chains, child laugh, lone door creak
+    if (roll < 0.84) {
+      const sounds = [
+        'whisper_1',
+        'three_knocks',
+        'dragged_chain',
+        'child_laugh',
+        'lone_door',
+        'floor_creak_1',
+      ] as const;
       const pick = sounds[Math.floor(Math.random() * sounds.length)];
-      audio.playSpatial(pick, gx, gz, playerPos.x, playerPos.z, 22, 0.85);
+      audio.playSpatial(pick, gx, gz, playerPos.x, playerPos.z, 24, 0.88);
       if (playerRoom === this.hauntedRoom.id) {
         callbacks.onSanityDrop(4);
-        callbacks.onToast('คุณรู้สึกขนลุกซู่... มีเสียงกระซิบแผ่วเบาอยู่ใกล้มาก', true);
+        const msg =
+          pick === 'three_knocks'
+            ? 'ก๊อก... ก๊อก... ก๊อก... เสียงเคาะไม้สามครั้งดังมาจากในความมืด!'
+            : pick === 'dragged_chain'
+              ? 'ครืดดด... เสียงเหมือนโซ่ตรวนหรือของหนักถูกลากผ่านพื้นไม้ใกล้ๆ!'
+              : pick === 'child_laugh'
+                ? 'คิกคิก... มีเสียงหัวเราะเด็กแผ่วๆ แว่วมาจากมุมมืดในเรือน!'
+                : 'คุณรู้สึกขนลุกซู่... มีเสียงกระซิบแผ่วเบาอยู่ใกล้มาก';
+        callbacks.onToast(msg, true);
       }
       return;
     }
@@ -826,18 +864,19 @@ export class GhostController {
       this.manifestMode = mode;
       this.manifestTimer = mode === 'lunge' ? 2.4 : 2.3;
 
-      audio.play(mode === 'lunge' ? 'manifest' : 'shadow_appear', 0.9);
+      audio.play(mode === 'lunge' ? 'spirit_whoosh' : 'shadow_appear', 0.92);
       if (mode === 'ceiling') {
-        audio.play('presence', 0.9);
+        audio.play('gasp_suckback', 0.92);
         callbacks.onSanityDrop(13);
         callbacks.onToast('เงยหน้าสิ... มีร่างห้อยหัวลงมาจากขื่อเพดานจ้องมองคุณอยู่!', true);
         callbacks.onLog(`ผีโผล่ห้อยหัวลงมาจากเพดานใน${getRoomAt(playerPos.x, playerPos.z).name}`);
       } else if (mode === 'stare') {
-        audio.play('presence', 0.85);
+        audio.play('creepy_laugh', 0.78);
         callbacks.onSanityDrop(12);
         callbacks.onToast('ร่างวิญญาณยืนจ้องคุณเงียบๆ อยู่เบื้องหน้า!', true);
         callbacks.onLog(`ผีโผล่ยืนจ้องใกล้ตัวใน${getRoomAt(playerPos.x, playerPos.z).name}`);
       } else {
+        audio.play('manifest', 0.85);
         callbacks.onLog(`ผีพุ่งชาร์จหลอกใน${getRoomAt(playerPos.x, playerPos.z).name}`);
       }
     }

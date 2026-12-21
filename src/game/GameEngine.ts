@@ -376,14 +376,16 @@ export class GameEngine {
       this.elOuijaCup.classList.add('tipped');
       this.elOuijaAnswer.textContent = 'แกรก! มือสั่นจนทำแก้วล้มคว่ำ!! ผีหลุดออกจากถ้วยแล้ว!';
       this.audio.play('object_drop', 0.95);
+      this.audio.play('glass_shatter', 0.72);
     } else {
       this.world.ouijaCup.visible = false;
       this.elOuijaCup.classList.remove('trembling');
       this.elOuijaCup.classList.add('shattered');
       this.elOuijaAnswer.textContent = 'เพล้ง!! ถ้วยแก้วแตกคาฝ่ามือ!!';
+      this.audio.play('glass_shatter', 0.98);
     }
 
-    this.audio.play('jumpscare', 0.9);
+    this.audio.play('pmh_jumpscare', 0.92);
     this.elDamageFlash.classList.add('flash');
     setTimeout(() => this.elDamageFlash.classList.remove('flash'), 350);
 
@@ -929,7 +931,7 @@ export class GameEngine {
       const door = this.world.doors.find((d) => d.id === this.currentInteractTarget?.id);
       if (door) {
         if (door.lockedForHunt) {
-          this.audio.play('door_knock', 0.9, 0.78);
+          this.audio.play('lock_rattle', 0.92);
           this.showToast(
             'ประตูหน้าบ้านถูกล็อกแน่นด้วยแรงอาถรรพ์! เปิดไม่ออก — รีบหนีเข้าห้องอื่นแล้วดับตะเกียง!',
             true
@@ -937,7 +939,7 @@ export class GameEngine {
           return;
         }
         door.isOpen = !door.isOpen;
-        this.audio.play('door_creak', 0.72);
+        this.audio.play(Math.random() < 0.5 ? 'lone_door' : 'door_creak', 0.72);
       }
     } else if (this.currentInteractTarget.type === 'friend' && this.currentInteractTarget.id) {
       const friend = this.world.friends.find((f) => f.id === this.currentInteractTarget?.id);
@@ -1346,7 +1348,8 @@ export class GameEngine {
       this.faintTimer = 3.2;
       this.elFaintOverlay.classList.add('active');
       this.elMirrorOverlay.classList.remove('active');
-      this.audio.play('inhale', 0.95);
+      this.audio.play('gasp_suckback', 0.95);
+      this.audio.play('body_fall', 0.9);
       this.audio.play('heartbeat', 0.95);
       this.audio.play('distorted_voice', 0.8);
       return false;

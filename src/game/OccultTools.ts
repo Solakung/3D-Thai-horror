@@ -75,6 +75,7 @@ export class OccultToolsManager {
   public placedHolyWater: PlacedHolyWater[] = [];
   public placedPowder: PlacedPowder[] = [];
   public placedYants: PlacedYant[] = [];
+  private incenseBowlTemplate: THREE.Object3D | null = null;
   private worldContainer = new THREE.Group();
 
   constructor(private scene: THREE.Scene, camera: THREE.Camera) {
@@ -96,7 +97,28 @@ export class OccultToolsManager {
   }
 
   public async loadRealLanternModel(): Promise<void> {
-    await Promise.all([this.loadLantern(), this.loadLeftHand()]);
+    await Promise.all([this.loadLantern(), this.loadLeftHand(), this.loadIncenseBowl()]);
+  }
+
+  private async loadIncenseBowl(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/incense_bowl.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 0.14 / Math.max(0.001, size.y);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      const wrapper = new THREE.Group();
+      wrapper.add(model);
+      this.incenseBowlTemplate = wrapper;
+    } catch {
+      // Fallback to procedural pot if unavailable
+    }
   }
 
   private async loadLeftHand(): Promise<void> {
@@ -314,13 +336,19 @@ export class OccultToolsManager {
     const group = new THREE.Group();
     group.position.set(pos.x, 0.09, pos.z);
 
-    // Small clay incense pot
-    const pot = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.07, 0.12, 10),
-      new THREE.MeshStandardMaterial({ color: 0x5c3724, roughness: 0.9 })
-    );
-    pot.position.y = 0.06;
-    group.add(pot);
+    // Real 3D porcelain incense bowl (กระถางธูปลายคราม) with procedural fallback
+    if (this.incenseBowlTemplate) {
+      const pot = this.incenseBowlTemplate.clone();
+      pot.position.y = 0;
+      group.add(pot);
+    } else {
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.07, 0.12, 10),
+        new THREE.MeshStandardMaterial({ color: 0x5c3724, roughness: 0.9 })
+      );
+      pot.position.y = 0.06;
+      group.add(pot);
+    }
 
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6229 });
     const stickMat = new THREE.MeshStandardMaterial({ color: 0x99825c });

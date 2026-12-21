@@ -22,7 +22,23 @@ export type SfxName =
   | 'energy_pulse'
   | 'shadow_appear'
   | 'distorted_voice'
-  | 'hit';
+  | 'hit'
+  | 'wood_murmur'
+  | 'dead_forest'
+  | 'three_knocks'
+  | 'lone_door'
+  | 'lock_rattle'
+  | 'dragged_chain'
+  | 'child_laugh'
+  | 'creepy_laugh'
+  | 'passing_whisper'
+  | 'gasp_suckback'
+  | 'glass_shatter'
+  | 'haunted_musicbox'
+  | 'bell_haze'
+  | 'spirit_whoosh'
+  | 'pmh_jumpscare'
+  | 'body_fall';
 
 const SFX_LIST: SfxName[] = [
   'whisper_1',
@@ -49,12 +65,31 @@ const SFX_LIST: SfxName[] = [
   'shadow_appear',
   'distorted_voice',
   'hit',
+  'wood_murmur',
+  'dead_forest',
+  'three_knocks',
+  'lone_door',
+  'lock_rattle',
+  'dragged_chain',
+  'child_laugh',
+  'creepy_laugh',
+  'passing_whisper',
+  'gasp_suckback',
+  'glass_shatter',
+  'haunted_musicbox',
+  'bell_haze',
+  'spirit_whoosh',
+  'pmh_jumpscare',
+  'body_fall',
 ];
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
+  private indoorBedGain: GainNode | null = null;
+  private outdoorBedGain: GainNode | null = null;
+  private bedsStarted = false;
   private buffers = new Map<SfxName, AudioBuffer>();
   private muted = false;
   private started = false;
@@ -82,6 +117,7 @@ export class AudioManager {
     this.started = true;
     this.startNightDrone();
     await this.preloadAll();
+    this.startAtmosphereBeds();
   }
 
   private async preloadAll(): Promise<void> {
@@ -123,7 +159,7 @@ export class AudioManager {
     filter.type = 'lowpass';
     filter.frequency.value = 135;
 
-    droneGain.gain.value = 0.14;
+    droneGain.gain.value = 0.1;
 
     osc1.connect(filter);
     osc2.connect(filter);
@@ -134,10 +170,47 @@ export class AudioManager {
     osc2.start();
   }
 
+  private startAtmosphereBeds(): void {
+    if (!this.ctx || !this.ambienceGain || this.bedsStarted) return;
+    const woodBuf = this.buffers.get('wood_murmur');
+    const forestBuf = this.buffers.get('dead_forest');
+    if (woodBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = woodBuf;
+      src.loop = true;
+      this.indoorBedGain = this.ctx.createGain();
+      this.indoorBedGain.gain.value = 0.01;
+      src.connect(this.indoorBedGain);
+      this.indoorBedGain.connect(this.ambienceGain);
+      src.start();
+    }
+    if (forestBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = forestBuf;
+      src.loop = true;
+      this.outdoorBedGain = this.ctx.createGain();
+      this.outdoorBedGain.gain.value = 0.35;
+      src.connect(this.outdoorBedGain);
+      this.outdoorBedGain.connect(this.ambienceGain);
+      src.start();
+    }
+    this.bedsStarted = true;
+  }
+
   public updateAmbience(dt: number, inSafeZone: boolean, sanity: number, isHunting: boolean): void {
     if (!this.ctx || !this.ambienceGain || this.muted) return;
-    const targetVol = isHunting ? 0.42 : inSafeZone ? 0.16 : 0.24 + (100 - sanity) * 0.002;
+    const targetVol = isHunting ? 0.45 : inSafeZone ? 0.2 : 0.28 + (100 - sanity) * 0.0022;
     this.ambienceGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.3);
+
+    // Crossfade indoor creaking wood murmur vs outdoor dead forest wind
+    if (this.indoorBedGain) {
+      const indoorTarget = inSafeZone ? 0.02 : isHunting ? 0.72 : 0.45 + (100 - sanity) * 0.002;
+      this.indoorBedGain.gain.setTargetAtTime(indoorTarget, this.ctx.currentTime, 0.6);
+    }
+    if (this.outdoorBedGain) {
+      const outdoorTarget = inSafeZone ? 0.48 : 0.06;
+      this.outdoorBedGain.gain.setTargetAtTime(outdoorTarget, this.ctx.currentTime, 0.6);
+    }
 
     // Subtle procedural night cricket chirp outside
     this.cricketTimer -= dt;
@@ -196,13 +269,16 @@ export class AudioManager {
 
   public playRitualChime(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.buffers.has('bell_haze')) {
+      this.play('bell_haze', 0.34, 1.08);
+    }
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(520, now);
     osc.frequency.exponentialRampToValueAtTime(340, now + 0.35);
-    g.gain.setValueAtTime(0.14, now);
+    g.gain.setValueAtTime(0.12, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
     osc.connect(g);
     g.connect(this.masterGain);

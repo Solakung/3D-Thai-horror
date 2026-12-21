@@ -32,6 +32,6 @@ npm run build
 - This work is based on **"Thai ghost jar หม้อแม่นาค"** (https://sketchfab.com/3d-models/thai-ghost-jar-65f50a38e11f4122b688da7bbf938746) by **N0M4DXII** (https://sketchfab.com/n0madxii) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
 - This work is based on **"glass"** (https://sketchfab.com/3d-models/glass-91535afacf004ff8b9bb5db7c1641441) by **momechen** (https://sketchfab.com/momechen) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
 - This work is based on **"Human Left hand 3d model free"** (https://sketchfab.com/3d-models/human-left-hand-3d-model-free-429c60007456450c82df9b3481a79b93) by **iGauravRajput** (https://sketchfab.com/iGauravRajput) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
-
-
-
+- This work is based on **"Buddha Sculpture - Wood"** (https://sketchfab.com/3d-models/buddha-sculpture-wood-1f640d1acdef4abbb45688c4c1d16610) by **Aron Mimietz** (https://sketchfab.com/Aron_Mimietz) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+- This work is based on **"incense bowl"** (https://sketchfab.com/3d-models/incense-bowl-b90292f9aef442b0b4297cfc3dbef2e3) by **GGslam** (https://sketchfab.com/GGslam) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+- Sound design: **Parallel Minds** (*WRONG ROOM — Free Horror Sound Effects*, https://parallel-minds.studio).

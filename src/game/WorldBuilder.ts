@@ -385,6 +385,8 @@ export class WorldBuilder {
       noraModel,
       ghostJarModel,
       glassModel,
+      buddhaWoodModel,
+      incenseBowlModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -400,6 +402,8 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/friend_nora.glb', 1.62),
       this.loadNormalized('assets/models/ghost_jar.glb', 0.68),
       this.loadNormalized('assets/models/glass.glb', 0.13),
+      this.loadNormalized('assets/models/buddha_wood.glb', 0.84),
+      this.loadNormalized('assets/models/incense_bowl.glb', 0.15),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -537,15 +541,64 @@ export class WorldBuilder {
       poltergeistProps.push(s1);
     }
 
-    // Candles on Shrine Altar & Hall Table
+    // Candles, Real Wooden Buddha Statue & Porcelain Dragon Incense Bowl on Shrine Altar
     if (candleModel) {
       const cAltar = candleModel.clone();
-      cAltar.position.set(-6.5, 1.18, -8.3);
+      cAltar.position.set(-6.98, 1.11, -8.25);
       scene.add(cAltar);
+
+      const cAltarR = candleModel.clone();
+      cAltarR.position.set(-6.02, 1.11, -8.25);
+      scene.add(cAltarR);
 
       const cHall = candleModel.clone();
       cHall.position.set(0.2, 0.92, -0.15);
       scene.add(cHall);
+    }
+
+    if (buddhaWoodModel) {
+      buddhaWoodModel.position.set(-6.5, 1.53, -8.62);
+      buddhaWoodModel.rotation.y = Math.PI; // Face +Z toward Shrine Room doorway
+      buddhaWoodModel.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (mesh.isMesh && mesh.material) {
+          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+          // Aged dark teak patina so the altar looks eerie under flickering candlelight
+          mat.color.multiplyScalar(0.62);
+          mat.roughness = 0.78;
+          mesh.material = mat;
+        }
+      });
+      scene.add(buddhaWoodModel);
+
+      // Dramatic eerie amber-red under-glow casting shadows up across the carved wooden face
+      const altarUnderLight = new THREE.PointLight(0xff5b24, 1.35, 3.8, 1.7);
+      altarUnderLight.position.set(-6.5, 1.58, -8.12);
+      scene.add(altarUnderLight);
+      houseLights.push(altarUnderLight);
+    }
+
+    if (incenseBowlModel) {
+      const altarBowl = incenseBowlModel.clone();
+      altarBowl.position.set(-6.5, 1.11, -8.22);
+      scene.add(altarBowl);
+
+      // 3 smoldering joss sticks planted inside the altar dragon bowl
+      const stickMat = new THREE.MeshStandardMaterial({ color: 0x8c7554, roughness: 0.9 });
+      const emberMat = new THREE.MeshBasicMaterial({ color: 0xff541f });
+      for (const dx of [-0.025, 0, 0.025]) {
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.28, 6), stickMat);
+        st.position.set(-6.5 + dx, 1.34, -8.22);
+        st.rotation.z = dx * 2.2;
+        const em = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), emberMat);
+        em.position.set(-6.5 + dx * 1.4, 1.48, -8.22);
+        scene.add(st, em);
+      }
+
+      // Second porcelain incense bowl offering at the Spirit House outside
+      const spiritBowl = incenseBowlModel.clone();
+      spiritBowl.position.set(spiritHousePos.x + 0.58, 0.04, spiritHousePos.z + 0.72);
+      scene.add(spiritBowl);
     }
 
     // 5. Teen Squad Friends waiting outside at safe camp (Multiplayer-ready avatars!)
@@ -909,7 +962,6 @@ export class WorldBuilder {
 
   private addThaiAltar(scene: THREE.Scene, x: number, z: number): void {
     const wood = new THREE.MeshStandardMaterial({ color: 0x3a1c12, roughness: 0.78 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xc2933a, metalness: 0.65, roughness: 0.35 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.05, 0.9), wood);
     base.position.set(x, 0.58, z);
     scene.add(base);
@@ -917,14 +969,6 @@ export class WorldBuilder {
     const tier2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 0.62), wood);
     tier2.position.set(x, 1.32, z - 0.1);
     scene.add(tier2);
-
-    // Golden ceremonial statue silhouette
-    const statueBase = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 8), gold);
-    statueBase.position.set(x, 1.8, z - 0.12);
-    scene.add(statueBase);
-    const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), gold);
-    statueHead.position.set(x, 2.12, z - 0.12);
-    scene.add(statueHead);
   }
 
   private addOldBed(scene: THREE.Scene, x: number, z: number, colliders: ColliderBox[]): void {
