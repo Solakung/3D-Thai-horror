@@ -337,14 +337,12 @@ export class WorldBuilder {
     // Shrine <-> Bedroom divider (X = -0.2, Z = -9.8 .. -3.2)
     addWall(-0.2, -9.8, -0.2, -3.2);
 
-    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Portraits, Altar, Old Bed, Dim Lamps) ---
+    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Portraits, Altar, Dim Lamps) ---
     this.addYantBanner(scene, 0, 2.95, 3.55, 0); // Above front entrance!
     this.addYantBanner(scene, -5.2, 2.3, -9.62, 0); // Inside shrine room
     this.addOldPortrait(scene, -4.02, 2.0, -1.6, Math.PI / 2);
     this.addOldPortrait(scene, 4.02, 2.0, -1.6, -Math.PI / 2);
     this.addThaiAltar(scene, -6.5, -8.5);
-    this.addOldBed(scene, 7.6, -7.8, colliders);
-    this.addStorageCrates(scene, 8.2, -1.8, colliders, poltergeistProps);
 
     // Dim eerie interior warm lamps (flicker during ghost events/hunts!)
     const lampSpecs: [number, number, number, number][] = [
@@ -402,6 +400,8 @@ export class WorldBuilder {
       thaiDollModel,
       vintageRadioModel,
       wardrobeModel,
+      oldBedModel,
+      antiqueChestModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -422,6 +422,8 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/thai_doll.glb', 0.56),
       this.loadNormalized('assets/models/vintage_radio.glb', 0.24),
       this.loadNormalized('assets/models/wardrobe.glb', 2.25),
+      this.loadNormalized('assets/models/old_bed.glb', 1.16),
+      this.loadNormalized('assets/models/antique_chest.glb', 0.72),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -796,6 +798,10 @@ export class WorldBuilder {
       });
     }
 
+    // 8. Real Old Dirty Bed in Grandma's Bedroom & Antique Wooden Chests in Storage Room
+    this.addOldBed(scene, 7.6, -7.8, colliders, oldBedModel);
+    this.addStorageCrates(scene, 8.2, -1.8, colliders, poltergeistProps, antiqueChestModel);
+
     return {
       colliders,
       doors,
@@ -1018,37 +1024,17 @@ export class WorldBuilder {
   }
 
   private addYantBanner(scene: THREE.Scene, x: number, y: number, z: number, rotY: number): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 384;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#8b1e16';
-      ctx.fillRect(0, 0, 256, 384);
-      ctx.strokeStyle = '#e5be67';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(14, 14, 228, 356);
-      // Mystical concentric yant geometry
-      ctx.beginPath();
-      ctx.arc(128, 180, 74, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(128, 70);
-      ctx.lineTo(205, 220);
-      ctx.lineTo(51, 220);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.fillStyle = '#f2d896';
-      ctx.font = 'bold 34px serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('นะ โม', 128, 60);
-      ctx.fillText('พุท ธา ยะ', 128, 315);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
+    const tex = this.texLoader.load('assets/textures/yant_cloth.png');
     tex.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.65, 0.95),
-      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 })
+      new THREE.PlaneGeometry(0.68, 0.92),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+      })
     );
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
@@ -1090,33 +1076,58 @@ export class WorldBuilder {
   }
 
   private addThaiAltar(scene: THREE.Scene, x: number, z: number): void {
-    const wood = new THREE.MeshStandardMaterial({ color: 0x3a1c12, roughness: 0.78 });
+    const altarWoodTex = this.loadTiledTexture('assets/textures/wood_diff.jpg', 2, 1);
+    const wood = new THREE.MeshStandardMaterial({
+      map: altarWoodTex,
+      color: 0x4b2416,
+      roughness: 0.72,
+    });
+    const goldTrim = new THREE.MeshStandardMaterial({
+      color: 0xb88934,
+      metalness: 0.65,
+      roughness: 0.38,
+    });
+
     const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.05, 0.9), wood);
     base.position.set(x, 0.58, z);
     scene.add(base);
 
+    const trim1 = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.06, 0.95), goldTrim);
+    trim1.position.set(x, 1.08, z);
+    scene.add(trim1);
+
     const tier2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 0.62), wood);
     tier2.position.set(x, 1.32, z - 0.1);
     scene.add(tier2);
+
+    const trim2 = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.05, 0.66), goldTrim);
+    trim2.position.set(x, 1.51, z - 0.1);
+    scene.add(trim2);
   }
 
-  private addOldBed(scene: THREE.Scene, x: number, z: number, colliders: ColliderBox[]): void {
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2619, roughness: 0.88 });
-    const matMat = new THREE.MeshStandardMaterial({ color: 0x877b68, roughness: 0.95 });
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.38, 2.4), frameMat);
-    frame.position.set(x, 0.28, z);
-    scene.add(frame);
-    const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.2, 2.2), matMat);
-    mattress.position.set(x, 0.54, z);
-    scene.add(mattress);
-
-    // 4 mosquito-net bed posts
-    for (const [dx, dz] of [[-0.92, -1.12], [0.92, -1.12], [-0.92, 1.12], [0.92, 1.12]]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 6), frameMat);
-      post.position.set(x + dx, 1.15, z + dz);
-      scene.add(post);
+  private addOldBed(
+    scene: THREE.Scene,
+    x: number,
+    z: number,
+    colliders: ColliderBox[],
+    bedModel: THREE.Group | null
+  ): void {
+    if (bedModel) {
+      const m = bedModel.clone();
+      m.position.set(x, 0.08, z);
+      m.scale.set(1.35, 1.08, 1.2); // Full size old wooden bed in Grandma's bedroom
+      scene.add(m);
+    } else {
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2619, roughness: 0.88 });
+      const matMat = new THREE.MeshStandardMaterial({ color: 0x877b68, roughness: 0.95 });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.38, 2.4), frameMat);
+      frame.position.set(x, 0.28, z);
+      scene.add(frame);
+      const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.2, 2.2), matMat);
+      mattress.position.set(x, 0.54, z);
+      scene.add(mattress);
     }
-    colliders.push({ minX: x - 1.1, maxX: x + 1.1, minZ: z - 1.3, maxZ: z + 1.3 });
+    colliders.push({ minX: x - 1.0, maxX: x + 1.0, minZ: z - 1.3, maxZ: z + 1.3 });
   }
 
   private addStorageCrates(
@@ -1124,18 +1135,34 @@ export class WorldBuilder {
     x: number,
     z: number,
     colliders: ColliderBox[],
-    poltergeistProps: THREE.Object3D[]
+    poltergeistProps: THREE.Object3D[],
+    chestModel: THREE.Group | null
   ): void {
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b3524, roughness: 0.9 });
-    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
-    c1.position.set(x, 0.55, z);
-    scene.add(c1);
-    colliders.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.6, maxZ: z + 0.6 });
+    if (chestModel) {
+      const c1 = chestModel.clone();
+      c1.position.set(x, 0.08, z);
+      c1.rotation.y = -0.35;
+      scene.add(c1);
+      colliders.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.5, maxZ: z + 0.5 });
 
-    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), crateMat);
-    c2.position.set(x - 0.1, 1.38, z + 0.05);
-    c2.rotation.y = 0.35;
-    scene.add(c2);
-    poltergeistProps.push(c2);
+      const c2 = chestModel.clone();
+      c2.scale.setScalar(0.78);
+      c2.position.set(x - 0.95, 0.08, z - 0.35);
+      c2.rotation.y = 0.55;
+      scene.add(c2);
+      poltergeistProps.push(c2);
+    } else {
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b3524, roughness: 0.9 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
+      c1.position.set(x, 0.55, z);
+      scene.add(c1);
+      colliders.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.6, maxZ: z + 0.6 });
+
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), crateMat);
+      c2.position.set(x - 0.1, 1.38, z + 0.05);
+      c2.rotation.y = 0.35;
+      scene.add(c2);
+      poltergeistProps.push(c2);
+    }
   }
 }

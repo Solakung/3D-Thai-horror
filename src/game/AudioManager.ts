@@ -38,7 +38,12 @@ export type SfxName =
   | 'bell_haze'
   | 'spirit_whoosh'
   | 'pmh_jumpscare'
-  | 'body_fall';
+  | 'body_fall'
+  | 'dog_howl_1'
+  | 'dog_howl_2'
+  | 'dog_howl_3'
+  | 'thai_pi_mon'
+  | 'thai_piphat_mon';
 
 const SFX_LIST: SfxName[] = [
   'whisper_1',
@@ -81,6 +86,11 @@ const SFX_LIST: SfxName[] = [
   'spirit_whoosh',
   'pmh_jumpscare',
   'body_fall',
+  'dog_howl_1',
+  'dog_howl_2',
+  'dog_howl_3',
+  'thai_pi_mon',
+  'thai_piphat_mon',
 ];
 
 export class AudioManager {
@@ -94,6 +104,7 @@ export class AudioManager {
   private muted = false;
   private started = false;
   private cricketTimer = 0;
+  private thaiMusicTimer = 24;
 
   public async init(): Promise<void> {
     if (this.started) {
@@ -218,6 +229,18 @@ export class AudioManager {
       this.cricketTimer = 2.4 + Math.random() * 3.5;
       this.playCricketChirp();
     }
+
+    // Haunting distant Thai Pi Mon (ธรณีกรรแสง เดี่ยวปี่มอญ) drifting inside the house at low sanity!
+    if (!inSafeZone && !isHunting && sanity < 72) {
+      this.thaiMusicTimer -= dt;
+      if (this.thaiMusicTimer <= 0) {
+        this.thaiMusicTimer = 42 + Math.random() * 26;
+        const pick = Math.random() < 0.65 ? 'thai_pi_mon' : 'thai_piphat_mon';
+        if (this.buffers.has(pick)) {
+          this.play(pick, 0.22 + (72 - sanity) * 0.0025, 0.96);
+        }
+      }
+    }
   }
 
   private playCricketChirp(): void {
@@ -288,6 +311,15 @@ export class AudioManager {
 
   public playDogHowl(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
+    // Play one of the 3 real haunting wolf/dog howls if loaded!
+    const howls: SfxName[] = ['dog_howl_1', 'dog_howl_2', 'dog_howl_3'];
+    const available = howls.filter((h) => this.buffers.has(h));
+    if (available.length > 0) {
+      const pick = available[Math.floor(Math.random() * available.length)];
+      this.play(pick, 0.88, 0.95 + Math.random() * 0.1);
+      return;
+    }
+
     const now = this.ctx.currentTime;
     // Eerie distant Thai midnight dog howl (b-r-o-o-o-w!)
     const osc = this.ctx.createOscillator();

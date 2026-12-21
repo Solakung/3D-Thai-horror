@@ -48,11 +48,13 @@ export interface PlacedYant {
 
 export class OccultToolsManager {
   private loader = new GLTFLoader();
+  private texLoader = new THREE.TextureLoader();
   public handGroup = new THREE.Group();
   public leftHandGroup = new THREE.Group();
   private toolMeshes = new Map<ToolId, THREE.Object3D>();
   public lanternLight: THREE.PointLight;
   private lanternFlameMat: THREE.MeshBasicMaterial;
+  private yantTex: THREE.Texture;
 
   public counts: Record<ToolId, number> = {
     lantern: 1,
@@ -76,6 +78,7 @@ export class OccultToolsManager {
   public placedPowder: PlacedPowder[] = [];
   public placedYants: PlacedYant[] = [];
   private incenseBowlTemplate: THREE.Object3D | null = null;
+  private holyBowlTemplate: THREE.Object3D | null = null;
   private worldContainer = new THREE.Group();
 
   constructor(private scene: THREE.Scene, camera: THREE.Camera) {
@@ -93,11 +96,118 @@ export class OccultToolsManager {
     camera.add(this.lanternLight);
 
     this.lanternFlameMat = new THREE.MeshBasicMaterial({ color: 0xffc66b });
+    this.yantTex = this.texLoader.load('assets/textures/yant_cloth.png');
+    this.yantTex.colorSpace = THREE.SRGBColorSpace;
     this.buildHandModels();
   }
 
   public async loadRealLanternModel(): Promise<void> {
-    await Promise.all([this.loadLantern(), this.loadLeftHand(), this.loadIncenseBowl()]);
+    await Promise.all([
+      this.loadLantern(),
+      this.loadLeftHand(),
+      this.loadIncenseBowl(),
+      this.loadHolyBowl(),
+      this.loadHandMirror(),
+      this.loadPowderSack(),
+    ]);
+  }
+
+  private async loadHolyBowl(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/holy_bowl.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Floor template (placed holy water bowl)
+      const floorScale = 0.2 / Math.max(0.001, size.y);
+      const floorModel = model.clone();
+      floorModel.scale.setScalar(floorScale);
+      floorModel.position.set(-center.x * floorScale, -box.min.y * floorScale, -center.z * floorScale);
+      const floorWrap = new THREE.Group();
+      floorWrap.add(floorModel);
+      this.holyBowlTemplate = floorWrap;
+
+      // Hand model (held in right hand)
+      const handScale = 0.13 / Math.max(0.001, size.y);
+      model.scale.setScalar(handScale);
+      model.position.set(-center.x * handScale, -center.y * handScale - 0.02, -center.z * handScale);
+      const container = new THREE.Group();
+      container.add(model);
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.088, 16),
+        new THREE.MeshStandardMaterial({ color: 0x5ca4b8, transparent: true, opacity: 0.78, roughness: 0.15 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.022;
+      container.add(water);
+
+      const old = this.toolMeshes.get('holy_water');
+      if (old) this.handGroup.remove(old);
+      this.toolMeshes.set('holy_water', container);
+      this.handGroup.add(container);
+      this.setActiveTool(this.activeTool);
+    } catch {
+      // Fallback to procedural brass bowl
+    }
+  }
+
+  private async loadHandMirror(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/hand_mirror.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 0.3 / Math.max(0.001, size.y);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+      model.rotation.set(0.08, -0.22, 0);
+
+      const container = new THREE.Group();
+      container.add(model);
+      const old = this.toolMeshes.get('mirror');
+      if (old) this.handGroup.remove(old);
+      this.toolMeshes.set('mirror', container);
+      this.handGroup.add(container);
+      this.setActiveTool(this.activeTool);
+    } catch {
+      // Fallback to procedural mirror
+    }
+  }
+
+  private async loadPowderSack(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/powder_sack.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 0.22 / Math.max(0.001, size.y);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -center.y * scale - 0.02, -center.z * scale);
+      model.rotation.set(0.12, -0.3, 0.08);
+
+      const container = new THREE.Group();
+      container.add(model);
+      const old = this.toolMeshes.get('powder');
+      if (old) this.handGroup.remove(old);
+      this.toolMeshes.set('powder', container);
+      this.handGroup.add(container);
+      this.setActiveTool(this.activeTool);
+    } catch {
+      // Fallback to procedural pouch
+    }
   }
 
   private async loadIncenseBowl(): Promise<void> {
@@ -270,23 +380,20 @@ export class OccultToolsManager {
     mirrorGroup.add(frame, glassDisc, handle);
     this.registerTool('mirror', mirrorGroup);
 
-    // 6. Sacred Yant Cloth (ผ้ายันต์แดง)
+    // 6. Sacred Yant Cloth (ผ้ายันต์แดงลายไทยแท้!)
     const yantGroup = new THREE.Group();
     const cloth = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.18, 0.24),
+      new THREE.PlaneGeometry(0.2, 0.27),
       new THREE.MeshStandardMaterial({
-        color: 0x9c2017,
-        emissive: 0x2a0804,
+        map: this.yantTex,
+        transparent: true,
+        alphaTest: 0.15,
+        emissive: 0x260804,
         side: THREE.DoubleSide,
         roughness: 0.88,
       })
     );
-    const symbol = new THREE.Mesh(
-      new THREE.RingGeometry(0.035, 0.046, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf2cd6d, side: THREE.DoubleSide })
-    );
-    symbol.position.z = 0.002;
-    yantGroup.add(cloth, symbol);
+    yantGroup.add(cloth);
     this.registerTool('yant', yantGroup);
 
     this.setActiveTool('lantern');
@@ -394,12 +501,18 @@ export class OccultToolsManager {
     const group = new THREE.Group();
     group.position.set(pos.x, 0.09, pos.z);
 
-    const bowl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.15, 0.16, 16),
-      new THREE.MeshStandardMaterial({ color: 0xc2933a, metalness: 0.72, roughness: 0.3 })
-    );
-    bowl.position.y = 0.08;
-    group.add(bowl);
+    if (this.holyBowlTemplate) {
+      const bowl = this.holyBowlTemplate.clone();
+      bowl.position.y = 0;
+      group.add(bowl);
+    } else {
+      const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.15, 0.16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xc2933a, metalness: 0.72, roughness: 0.3 })
+      );
+      bowl.position.y = 0.08;
+      group.add(bowl);
+    }
 
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x6db5c9,
@@ -407,18 +520,18 @@ export class OccultToolsManager {
       roughness: 0.12,
       metalness: 0.2,
     });
-    const waterMesh = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), waterMat);
+    const waterMesh = new THREE.Mesh(new THREE.CircleGeometry(0.145, 16), waterMat);
     waterMesh.rotation.x = -Math.PI / 2;
-    waterMesh.position.y = 0.162;
+    waterMesh.position.y = 0.172;
     group.add(waterMesh);
 
     const bubbles: THREE.Mesh[] = [];
     for (let i = 0; i < 8; i++) {
       const b = new THREE.Mesh(
-        new THREE.SphereGeometry(0.022, 6, 6),
+        new THREE.SphereGeometry(0.02, 6, 6),
         new THREE.MeshBasicMaterial({ color: 0xd99b90, transparent: true, opacity: 0 })
       );
-      b.position.set((Math.random() - 0.5) * 0.24, 0.17, (Math.random() - 0.5) * 0.24);
+      b.position.set((Math.random() - 0.5) * 0.18, 0.18, (Math.random() - 0.5) * 0.18);
       group.add(b);
       bubbles.push(b);
     }
@@ -508,10 +621,12 @@ export class OccultToolsManager {
     group.position.set(pos.x, 0.098, pos.z);
 
     const cloth = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, 0.62),
+      new THREE.PlaneGeometry(0.56, 0.72),
       new THREE.MeshStandardMaterial({
-        color: 0xa62017,
-        emissive: 0x4d1407,
+        map: this.yantTex,
+        transparent: true,
+        alphaTest: 0.15,
+        emissive: 0x3b1006,
         roughness: 0.85,
       })
     );
@@ -519,7 +634,7 @@ export class OccultToolsManager {
     group.add(cloth);
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.36, 0.42, 24),
+      new THREE.RingGeometry(0.42, 0.48, 24),
       new THREE.MeshBasicMaterial({ color: 0xf4cc6e, side: THREE.DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;

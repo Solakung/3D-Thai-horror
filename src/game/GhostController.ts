@@ -323,26 +323,26 @@ export class GhostController {
     const hasMirrorVision = this.ghost.evidence.includes('mirror_vision');
     const hasPoltergeist = this.ghost.evidence.includes('poltergeist');
 
-    // Update Haunted Radio glow & periodic static / broken music box if turned on by ghost
+    // Update Haunted Radio glow & periodic static / Thai Pi Mon funeral music if turned on by ghost
     world.radioLight.intensity = world.radioOn ? 1.1 + Math.sin(time * 16) * 0.35 : 0;
     if (world.radioOn && playerRoom !== 'yard') {
       this.radioStaticCooldown -= dt;
       if (this.radioStaticCooldown <= 0) {
-        this.radioStaticCooldown = 5.4 + Math.random() * 3.0;
-        if (playerPos.distanceTo(world.radioGroup.position) < 12) {
-          if (Math.random() < 0.55) {
-            audio.playSpatial(
-              'haunted_musicbox',
-              world.radioGroup.position.x,
-              world.radioGroup.position.z,
-              playerPos.x,
-              playerPos.z,
-              15,
-              0.62
-            );
-          } else {
-            audio.playRadioStatic(1.4);
-          }
+        this.radioStaticCooldown = 12.0 + Math.random() * 6.0;
+        if (playerPos.distanceTo(world.radioGroup.position) < 14) {
+          const r = Math.random();
+          const track =
+            r < 0.45 ? 'thai_pi_mon' : r < 0.78 ? 'thai_piphat_mon' : 'haunted_musicbox';
+          audio.playSpatial(
+            track,
+            world.radioGroup.position.x,
+            world.radioGroup.position.z,
+            playerPos.x,
+            playerPos.z,
+            18,
+            0.55
+          );
+          audio.playRadioStatic(1.2);
         }
       }
     }
@@ -799,17 +799,17 @@ export class GhostController {
     // 3. Haunted Vintage Radio turns itself on!
     if (!world.radioOn && roll < 0.58) {
       world.radioOn = true;
-      audio.playRadioStatic(2.2);
+      audio.playRadioStatic(1.8);
       audio.playSpatial(
-        'haunted_musicbox',
+        Math.random() < 0.7 ? 'thai_pi_mon' : 'thai_piphat_mon',
         world.radioGroup.position.x,
         world.radioGroup.position.z,
         playerPos.x,
         playerPos.z,
-        18,
-        0.58
+        20,
+        0.55
       );
-      callbacks.onToast('แกรก... ซ่าาา... วิทยุเก่าบนโต๊ะกลางห้องโถงเปิดเพลงกล่องดนตรีหลอนขึ้นเอง!', true);
+      callbacks.onToast('แกรก... ซ่าาา... วิทยุเก่ากลางห้องโถงเปิดเสียงปี่มอญ “ธรณีกรรแสง” ขึ้นมาเอง!!', true);
       return;
     }
 
