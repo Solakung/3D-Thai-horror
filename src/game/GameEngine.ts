@@ -39,9 +39,15 @@ export class GameEngine {
   private sanity = 100;
   private playerRoom: RoomId = 'yard';
   private stepTimer = 0;
+  private isSprinting = false;
   private mirrorHeldRight = false;
   private mirrorToggleTool = false;
   private mobileMirrorActive = false;
+  private isFainting = false;
+  private faintTimer = 0;
+  private lowSanityWarned = false;
+  private panicBreathCooldown = 0;
+  private spiritPrayLeft = 2;
 
   // Mobile / Touch Input
   private isTouchDevice = false;
@@ -58,7 +64,7 @@ export class GameEngine {
   private raycaster = new THREE.Raycaster();
   private screenCenter = new THREE.Vector2(0, 0);
   private currentInteractTarget: {
-    type: 'door' | 'friend' | 'submit_table';
+    type: 'door' | 'friend' | 'submit_table' | 'spirit_house';
     id?: string;
     prompt: string;
     shortLabel: string;
@@ -85,7 +91,9 @@ export class GameEngine {
   private elToastFeed = document.getElementById('toast-feed')!;
   private elMirrorOverlay = document.getElementById('mirror-overlay')!;
   private elHuntOverlay = document.getElementById('hunt-overlay')!;
+  private elPanicOverlay = document.getElementById('panic-overlay')!;
   private elDamageFlash = document.getElementById('damage-flash')!;
+  private elFaintOverlay = document.getElementById('faint-overlay')!;
   private elEvidenceList = document.getElementById('evidence-checklist')!;
   private elGhostCards = document.getElementById('ghost-cards-list')!;
   private elEventLog = document.getElementById('event-log-list')!;
@@ -216,12 +224,21 @@ export class GameEngine {
     this.mirrorHeldRight = false;
     this.mirrorToggleTool = false;
     this.mobileMirrorActive = false;
+    this.isFainting = false;
+    this.faintTimer = 0;
+    this.lowSanityWarned = false;
+    this.panicBreathCooldown = 0;
+    this.spiritPrayLeft = 2;
+    this.isSprinting = false;
     this.elBtnMobileMirror.classList.remove('active');
+    this.elPanicOverlay.classList.remove('active');
+    this.elFaintOverlay.classList.remove('active');
     this.resetTouchState();
 
-    // Close all doors for a fresh night
+    // Close and unlock all doors for a fresh night
     for (const d of this.world.doors) {
       d.isOpen = false;
+      d.lockedForHunt = false;
       d.currentAngle = d.closedAngle;
       d.pivot.rotation.y = d.closedAngle;
     }
@@ -331,7 +348,7 @@ export class GameEngine {
 
     this.elSubmitVerdict.addEventListener('click', () => {
       if (!this.state.selectedGhostGuess) return;
-      this.finishInvestigation(false);
+      this.finishInvestigation('submitted');
     });
 
     document.getElementById('btn-play-again')!.addEventListener('click', () => {
@@ -646,9 +663,9 @@ export class GameEngine {
       case 'yant': {
         if (this.ghostCtrl.isHunting && this.tools.counts.yant > 0) {
           this.tools.counts.yant--;
-          this.ghostCtrl.repelHunt(this.audio);
+          this.ghostCtrl.repelHunt(this.world, this.audio);
           this.elHuntOverlay.classList.remove('active');
-          this.showToast('คุณชูผ้ายันต์ท่องคาถา! วิญญาณร้ายกรีดร้องและถอยหนีไป!', false);
+          this.showToast('คุณชูผ้ายันต์ท่องคาถา! วิญญาณร้ายกรีดร้องถอยหนี ประตูหน้าปลดล็อกแล้ว!', false);
           this.addLog('ใช้ผ้ายันต์ขับไล่ผีขณะออกล่าสำเร็จ');
         } else if (this.tools.placeYant(placePos)) {
           this.audio.playRitualChime();
@@ -663,11 +680,19 @@ export class GameEngine {
   }
 
   private handleInteract(): void {
-    if (!this.currentInteractTarget) return;
+    if (!this.currentInteractTarget || this.isFainting) return;
 
     if (this.currentInteractTarget.type === 'door' && this.currentInteractTarget.id) {
       const door = this.world.doors.find((d) => d.id === this.currentInteractTarget?.id);
       if (door) {
+        if (door.lockedForHunt) {
+          this.audio.play('door_knock', 0.9, 0.78);
+          this.showToast(
+            'ประตูหน้าบ้านถูกล็อกแน่นด้วยแรงอาถรรพ์! เปิดไม่ออก — รีบหนีเข้าห้องอื่นแล้วดับตะเกียง!',
+            true
+          );
+          return;
+        }
         door.isOpen = !door.isOpen;
         this.audio.play('door_creak', 0.72);
       }
@@ -677,6 +702,19 @@ export class GameEngine {
         const line = friend.lines[friend.lineIndex % friend.lines.length];
         friend.lineIndex++;
         this.showToast(line, false);
+      }
+    } else if (this.currentInteractTarget.type === 'spirit_house') {
+      if (this.spiritPrayLeft > 0) {
+        this.spiritPrayLeft--;
+        this.sanity = Math.min(100, this.sanity + 30);
+        this.lowSanityWarned = false;
+        this.audio.playRitualChime();
+        this.showToast(
+          `คุณพนมมือไหว้ศาลพระภูมิ... จิตใจสงบลง ขวัญฟื้นคืน +30% (เหลือ ${this.spiritPrayLeft} ครั้ง)`,
+          false
+        );
+      } else {
+        this.showToast('ธูปเทียนหน้าศาลมอดลงแล้ว — พักยืนรอที่ลานศาลเพื่อให้ขวัญค่อยๆ ฟื้นแทน', false);
       }
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
@@ -818,19 +856,27 @@ export class GameEngine {
     if (span) span.textContent = useLabels[this.tools.activeTool];
   }
 
-  private finishInvestigation(caughtByGhost: boolean): void {
+  private finishInvestigation(outcome: 'submitted' | 'caught' | 'fainted'): void {
+    this.elFaintOverlay.classList.remove('active');
+    this.elPanicOverlay.classList.remove('active');
+    this.elHuntOverlay.classList.remove('active');
+
     const actualGhost = getGhostById(this.state.ghostId);
     const guessedGhost = this.state.selectedGhostGuess
       ? getGhostById(this.state.selectedGhostGuess)
       : null;
-    const isCorrect = !caughtByGhost && guessedGhost?.id === actualGhost.id;
+    const isCorrect = outcome === 'submitted' && guessedGhost?.id === actualGhost.id;
 
     const badge = document.getElementById('result-badge')!;
     const title = document.getElementById('result-title')!;
     const summary = document.getElementById('result-summary')!;
     const details = document.getElementById('result-details')!;
 
-    if (caughtByGhost) {
+    if (outcome === 'fainted') {
+      badge.textContent = 'ภารกิจล้มเหลว • ขวัญกระเจิงจนหมดสติ';
+      title.innerHTML = `คุณสติแตกจนสลบไปในเรือนร้าง!`;
+      summary.textContent = `ความหวาดกลัวถาโถมจนขวัญของคุณหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวคุณออกมา (วิญญาณในบ้านคือ "${actualGhost.name}")`;
+    } else if (outcome === 'caught') {
       badge.textContent = 'ภารกิจล้มเหลว • ถูกอาถรรพ์กลืนกิน';
       title.innerHTML = `คุณถูก <span style="white-space:nowrap">"${actualGhost.name}"</span> เล่นงาน!`;
       summary.textContent =
@@ -877,6 +923,23 @@ export class GameEngine {
   }
 
   private updatePlayer(dt: number, time: number): boolean {
+    // Handle dramatic 0%-sanity fainting collapse!
+    if (this.isFainting) {
+      this.faintTimer -= dt;
+      this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, 0.34, Math.min(1, dt * 2.4));
+      this.camera.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      const progress = Math.min(1, (3.2 - this.faintTimer) / 2.2);
+      const roll = progress * 0.72 + Math.sin(time * 18) * 0.03 * (1 - progress);
+      this.camera.quaternion.setFromEuler(
+        new THREE.Euler(this.pitch - progress * 0.25, this.yaw, roll, 'YXZ')
+      );
+      if (this.faintTimer <= 0) {
+        this.isFainting = false;
+        this.finishInvestigation('fainted');
+      }
+      return false;
+    }
+
     // Optional keyboard look fallback (ArrowLeft / ArrowRight)
     const turnSpeed = 1.9;
     if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
@@ -902,10 +965,13 @@ export class GameEngine {
       this.mobileMirrorActive ||
       (this.tools.activeTool === 'mirror' && this.mirrorToggleTool);
 
+    const sprinting =
+      isMoving &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || joyMag > 0.88) &&
+      !isUsingMirror;
+    this.isSprinting = sprinting;
+
     if (isMoving) {
-      const sprinting =
-        (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || joyMag > 0.88) &&
-        !isUsingMirror;
       const moveScale = joyMag > 0.12 && this.keys.size === 0 ? Math.min(1, joyMag) : 1;
       const speed = (isUsingMirror ? 1.85 : sprinting ? 4.4 : 2.95) * moveScale;
       const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -943,24 +1009,53 @@ export class GameEngine {
 
     // Sanity (ขวัญ) drain inside house / faster in darkness or using mirror
     if (room.safe) {
-      this.sanity = Math.min(100, this.sanity + dt * 1.4);
+      this.sanity = Math.min(100, this.sanity + dt * 1.8);
     } else {
-      let drain = this.tools.lanternLit ? 0.52 : 1.45;
-      if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.45;
-      if (isUsingMirror) drain += 1.5;
+      let drain = this.tools.lanternLit ? 0.58 : 1.5;
+      if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.5;
+      if (isUsingMirror) drain += 1.65;
       this.sanity = Math.max(0, this.sanity - drain * dt);
     }
 
-    // Update camera position + subtle "ก้มมองลอดหว่างขา" dip/roll when using mirror!
+    // Low sanity panic (<= 25%) & 0% Mental Breakdown Fainting!
+    const lowSanity = this.sanity <= 25;
+    this.elPanicOverlay.classList.toggle('active', lowSanity && !this.isFainting);
+    if (lowSanity && !this.lowSanityWarned) {
+      this.lowSanityWarned = true;
+      this.showToast(
+        'ขวัญใกล้หมดแล้ว! รีบออกไปไหว้ศาลพระภูมิหน้าบ้าน ก่อนจะสติแตกจนสลบ!',
+        true
+      );
+    }
+    if (lowSanity && this.sanity > 0) {
+      this.panicBreathCooldown -= dt;
+      if (this.panicBreathCooldown <= 0) {
+        this.panicBreathCooldown = 3.8 + Math.random() * 2.2;
+        this.audio.play('breathing', 0.55);
+      }
+    }
+    if (this.sanity <= 0 && !this.isFainting) {
+      this.isFainting = true;
+      this.faintTimer = 3.2;
+      this.elFaintOverlay.classList.add('active');
+      this.elMirrorOverlay.classList.remove('active');
+      this.audio.play('inhale', 0.95);
+      this.audio.play('heartbeat', 0.95);
+      this.audio.play('distorted_voice', 0.8);
+      return false;
+    }
+
+    // Update camera position + subtle "ก้มมองลอดหว่างขา" dip/roll & panic tremor
     const bob = isMoving ? Math.sin(time * 8.5) * 0.045 : 0;
+    const panicShake = lowSanity ? Math.sin(time * 16) * 0.014 : 0;
     const targetEyeY = isUsingMirror ? 1.18 : 1.65;
     this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, targetEyeY, Math.min(1, dt * 8));
     this.camera.position.set(this.playerPos.x, this.playerPos.y + bob, this.playerPos.z);
 
     const euler = new THREE.Euler(
-      this.pitch,
+      this.pitch + panicShake * 0.5,
       this.yaw,
-      isUsingMirror ? Math.sin(time * 2.2) * 0.04 : 0,
+      (isUsingMirror ? Math.sin(time * 2.2) * 0.04 : 0) + panicShake,
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(euler);
@@ -993,7 +1088,7 @@ export class GameEngine {
 
   private setInteractTarget(
     target: {
-      type: 'door' | 'friend' | 'submit_table';
+      type: 'door' | 'friend' | 'submit_table' | 'spirit_house';
       id?: string;
       prompt: string;
       shortLabel: string;
@@ -1013,6 +1108,11 @@ export class GameEngine {
   }
 
   private updateInteractRaycast(): void {
+    if (this.isFainting) {
+      this.setInteractTarget(null);
+      return;
+    }
+
     this.raycaster.setFromCamera(this.screenCenter, this.camera);
     this.raycaster.far = 3.2;
 
@@ -1021,7 +1121,7 @@ export class GameEngine {
       ...this.world.friends.map((f) => f.group),
     ];
 
-    // Also check proximity to camp submit table
+    // Check proximity to camp submit table
     const distTable = Math.hypot(
       this.playerPos.x - this.world.submitTablePos.x,
       this.playerPos.z - this.world.submitTablePos.z
@@ -1037,19 +1137,39 @@ export class GameEngine {
       return;
     }
 
+    // Check proximity to Spirit House (ศาลพระภูมิหน้าบ้าน — ไหว้เรียกขวัญ!)
+    const distSpirit = Math.hypot(
+      this.playerPos.x - this.world.spiritHousePos.x,
+      this.playerPos.z - this.world.spiritHousePos.z
+    );
+    if (distSpirit < 2.75) {
+      this.setInteractTarget({
+        type: 'spirit_house',
+        prompt:
+          this.spiritPrayLeft > 0
+            ? this.isTouchDevice
+              ? `ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft})`
+              : `[E] ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง)`
+            : 'ศาลพระภูมิ (ธูปเทียนหน้าศาลมอดลงแล้ว)',
+        shortLabel: 'ไหว้ศาล',
+      });
+      return;
+    }
+
     const hits = this.raycaster.intersectObjects(interactables, true);
     if (hits.length > 0) {
       const ud = hits[0].object.userData;
       if (ud.interactType === 'door') {
         const door = this.world.doors.find((d) => d.id === ud.doorId);
         if (door) {
+          const lockedText = door.lockedForHunt ? ' (ถูกล็อกด้วยอาถรรพ์!)' : '';
           this.setInteractTarget({
             type: 'door',
             id: door.id,
             prompt: this.isTouchDevice
-              ? `${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`
-              : `[E] ${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`,
-            shortLabel: door.isOpen ? 'ปิดประตู' : 'เปิดประตู',
+              ? `${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}${lockedText}`
+              : `[E] ${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}${lockedText}`,
+            shortLabel: door.lockedForHunt ? 'ล็อกอยู่!' : door.isOpen ? 'ปิดประตู' : 'เปิดประตู',
           });
           return;
         }
@@ -1074,7 +1194,7 @@ export class GameEngine {
 
   private updateHudCounters(): void {
     const s = Math.round(this.sanity);
-    this.elSanityVal.textContent = `${s}%`;
+    this.elSanityVal.textContent = s <= 25 ? `${s}% (ขวัญผวา!)` : `${s}%`;
     this.elSanityFill.style.width = `${s}%`;
 
     const mins = Math.floor(this.state.elapsedSeconds / 60);
@@ -1083,7 +1203,16 @@ export class GameEngine {
 
     const checkedCount = Object.values(this.state.checkedEvidence).filter(Boolean).length;
     if (this.ghostCtrl.isHunting) {
-      this.elObjective.textContent = 'ผีกำลังออกล่า! วิ่งออกลานศาลพระภูมิ หรือกด [6] ใช้ผ้ายันต์!';
+      if (this.ghostCtrl.playerDetectedDuringHunt) {
+        this.elObjective.textContent =
+          'ผีเห็นคุณแล้ว! รีบหนีเข้าห้องปิดประตู + ดับตะเกียง หรือชูผ้ายันต์ [6]!';
+      } else {
+        this.elObjective.textContent =
+          'กำลังซ่อนตัวในความมืด... ปิดประตู ดับตะเกียง แล้วอยู่นิ่งๆ จนผีสงบ!';
+      }
+    } else if (s <= 25) {
+      this.elObjective.textContent =
+        'ขวัญใกล้หมดแล้ว! รีบออกไปไหว้ศาลพระภูมิหน้าบ้านก่อนจะสติแตกสลบ!';
     } else if (checkedCount >= 3) {
       this.elObjective.textContent = 'จดหลักฐานครบแล้ว! เปิดสมุด [J] หรือกลับโต๊ะหน้าศาลเพื่อระบุชื่อผี';
     } else {
@@ -1114,53 +1243,57 @@ export class GameEngine {
       this.updateDoors(dt);
       this.updateInteractRaycast();
 
-      const isUsingMirror = this.state.players.local.isUsingMirror;
-      this.tools.update(
-        dt,
-        time,
-        this.ghostCtrl.ghost,
-        this.ghostCtrl.hauntedRoom.id,
-        this.playerRoom,
-        this.playerPos,
-        this.ghostCtrl.root.position,
-        this.ghostCtrl.isHunting,
-        isMoving,
-        (msg, logEntry) => {
-          this.audio.play('energy_pulse', 0.65);
-          this.showToast(msg, true);
-          this.addLog(logEntry);
-        }
-      );
+      if (!this.isFainting) {
+        const isUsingMirror = this.state.players.local.isUsingMirror;
+        this.tools.update(
+          dt,
+          time,
+          this.ghostCtrl.ghost,
+          this.ghostCtrl.hauntedRoom.id,
+          this.playerRoom,
+          this.playerPos,
+          this.ghostCtrl.root.position,
+          this.ghostCtrl.isHunting,
+          isMoving,
+          (msg, logEntry) => {
+            this.audio.play('energy_pulse', 0.65);
+            this.showToast(msg, true);
+            this.addLog(logEntry);
+          }
+        );
 
-      this.ghostCtrl.update(
-        dt,
-        time,
-        this.playerPos,
-        this.playerRoom,
-        this.sanity,
-        isUsingMirror,
-        this.world,
-        this.tools,
-        this.audio,
-        {
-          onToast: (m, sp) => this.showToast(m, sp),
-          onLog: (entry) => this.addLog(entry),
-          onSanityDrop: (amt) => {
-            this.sanity = Math.max(0, this.sanity - amt);
-            this.elDamageFlash.classList.add('flash');
-            setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
-          },
-          onPlayerCaught: () => {
-            this.elDamageFlash.classList.add('flash');
-            setTimeout(() => this.elDamageFlash.classList.remove('flash'), 500);
-            this.finishInvestigation(true);
-          },
-          onHuntStateChange: (hunting) => {
-            this.state.isHunting = hunting;
-            this.elHuntOverlay.classList.toggle('active', hunting);
-          },
-        }
-      );
+        this.ghostCtrl.update(
+          dt,
+          time,
+          this.playerPos,
+          this.yaw,
+          this.playerRoom,
+          this.sanity,
+          this.isSprinting,
+          isUsingMirror,
+          this.world,
+          this.tools,
+          this.audio,
+          {
+            onToast: (m, sp) => this.showToast(m, sp),
+            onLog: (entry) => this.addLog(entry),
+            onSanityDrop: (amt) => {
+              this.sanity = Math.max(0, this.sanity - amt);
+              this.elDamageFlash.classList.add('flash');
+              setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
+            },
+            onPlayerCaught: () => {
+              this.elDamageFlash.classList.add('flash');
+              setTimeout(() => this.elDamageFlash.classList.remove('flash'), 500);
+              this.finishInvestigation('caught');
+            },
+            onHuntStateChange: (hunting) => {
+              this.state.isHunting = hunting;
+              this.elHuntOverlay.classList.toggle('active', hunting);
+            },
+          }
+        );
+      }
 
       this.audio.updateAmbience(
         dt,

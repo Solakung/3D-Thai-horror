@@ -149,6 +149,56 @@ body {
   opacity: 1;
 }
 
+#panic-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 28%,
+    rgba(12, 4, 4, 0.72) 78%,
+    rgba(0, 0, 0, 0.96) 100%
+  );
+  transition: opacity 0.4s ease;
+}
+
+#panic-overlay.active {
+  opacity: 1;
+  animation: panicBreathe 1.6s infinite alternate ease-in-out;
+}
+
+@keyframes panicBreathe {
+  from { opacity: 0.45; }
+  to { opacity: 0.9; }
+}
+
+#faint-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  background: #020101;
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 2.6s ease-in;
+}
+
+#faint-overlay.active {
+  opacity: 1;
+}
+
+.faint-text {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  color: #e6d4b8;
+  letter-spacing: 0.06em;
+  text-shadow: 0 4px 20px rgba(158, 36, 27, 0.7);
+}
+
 /* Fullscreen modal backdrop */
 .screen-overlay {
   position: fixed;

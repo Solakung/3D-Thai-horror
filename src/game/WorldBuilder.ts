@@ -389,10 +389,15 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/friend_nora.glb', 1.62),
     ]);
 
-    // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน)
+    // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
     if (spiritModel) {
       spiritModel.position.copy(spiritHousePos);
       spiritModel.rotation.y = Math.PI * 0.25;
+      spiritModel.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'spirit_house' };
+        }
+      });
       scene.add(spiritModel);
       colliders.push({
         minX: spiritHousePos.x - 0.9,
