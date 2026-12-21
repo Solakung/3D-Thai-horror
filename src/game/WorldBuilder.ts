@@ -869,7 +869,7 @@ export class WorldBuilder {
     const fireflyParticles = new THREE.Points(ffGeo, ffMat);
     scene.add(fireflyParticles);
 
-    // 10. Luang Ta (หลวงตา) Real 3D Monk Guide NPC for Story Tutorial Mode (hidden during normal nights)
+    // 10. Luang Phi (หลวงพี่) Real 3D Monk Guide NPC for Story Tutorial Mode (hidden during normal nights)
     const { monkGuide, monkLight, monkBeacon } = this.buildMonkGuideNPC(
       scene,
       lanternModel,
