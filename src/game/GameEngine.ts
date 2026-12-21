@@ -56,6 +56,7 @@ export class GameEngine {
   private disrespectedShrine = false;
   private ouijaUses = 0;
   private ouijaBroken = false;
+  private ouijaBusy = false;
   private ghostJarSealed = false;
 
   // Mobile / Touch Input
@@ -90,6 +91,7 @@ export class GameEngine {
   private elJournal = document.getElementById('journal-overlay')!;
   private elOuija = document.getElementById('ouija-overlay')!;
   private elOuijaAnswer = document.getElementById('ouija-answer')!;
+  private elOuijaCup = document.getElementById('ouija-ui-cup')!;
   private elResult = document.getElementById('result-overlay')!;
   private elLoading = document.getElementById('loading-status')!;
   private elRoomName = document.getElementById('room-name')!;
@@ -249,17 +251,21 @@ export class GameEngine {
     this.disrespectedShrine = false;
     this.ouijaUses = 0;
     this.ouijaBroken = false;
+    this.ouijaBusy = false;
     this.ghostJarSealed = false;
     this.isSprinting = false;
     this.elBtnMobileMirror.classList.remove('active');
     this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
+    this.elOuijaCup.classList.remove('shattered');
+    this.elOuijaCup.style.left = '50%';
+    this.elOuijaCup.style.top = '50%';
     this.resetTouchState();
 
     // Reset props & doors for a fresh night
     this.world.ouijaCup.visible = true;
-    this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.045, this.world.ouijaPos.z);
+    this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
     this.world.ghostJarLight.color.setHex(0xd93a26);
     this.world.ghostJarLight.intensity = 1.1;
     if (this.world.ghostJar) this.world.ghostJar.rotation.z = 0;
@@ -324,27 +330,87 @@ export class GameEngine {
     }
   }
 
-  private askOuija(question: 'room' | 'evidence' | 'reveal'): void {
-    if (this.ouijaBroken) return;
+  private getOuijaCoord(token: string): [number, number] {
+    // Exact 10x8 grid matching assets/textures/pi_thuay_khaew.jpg
+    const col = (c: number) => 8.2 + c * 9.3;
+    const row = (r: number) => 11.5 + r * 11.0;
+    const map: Record<string, [number, number]> = {
+      'ที่พัก': [50, 50],
+      'ใช่': [col(3), row(3)],
+      'ไม่ใช่': [col(6), row(3)],
+      ก: [col(0), row(0)], ข: [col(1), row(0)], ค: [col(2), row(0)], ฆ: [col(3), row(0)], ง: [col(4), row(0)],
+      จ: [col(5), row(0)], ฉ: [col(6), row(0)], ช: [col(7), row(0)], ซ: [col(8), row(0)], ฌ: [col(9), row(0)],
+      ญ: [col(0), row(1)], ฎ: [col(1), row(1)], ฏ: [col(2), row(1)], ฐ: [col(3), row(1)], ฑ: [col(4), row(1)],
+      ฒ: [col(5), row(1)], ณ: [col(6), row(1)], ด: [col(7), row(1)], ต: [col(8), row(1)], ถ: [col(9), row(1)],
+      ท: [col(0), row(2)], ธ: [col(1), row(2)], น: [col(2), row(2)], บ: [col(3), row(2)], ป: [col(4), row(2)],
+      ผ: [col(5), row(2)], ฝ: [col(6), row(2)], พ: [col(7), row(2)], ฟ: [col(8), row(2)], ภ: [col(9), row(2)],
+      ม: [col(0), row(3)], ย: [col(1), row(3)], ร: [col(2), row(3)], ล: [col(7), row(3)], ว: [col(8), row(3)], ศ: [col(9), row(3)],
+      ษ: [col(0), row(4)], ส: [col(1), row(4)], ห: [col(2), row(4)], ฬ: [col(3), row(4)], อ: [col(6), row(4)], ฮ: [col(7), row(4)],
+      ะ: [col(8), row(4)], า: [col(9), row(4)], แ: [col(4), row(6)], เ: [col(6), row(6)], โ: [col(0), row(7)], ไ: [col(2), row(7)], ใ: [col(3), row(7)],
+    };
+    return map[token] ?? [50, 50];
+  }
+
+  private setOuijaButtonsDisabled(disabled: boolean): void {
+    document
+      .querySelectorAll<HTMLButtonElement>('.ouija-questions button')
+      .forEach((b) => (b.disabled = disabled));
+  }
+
+  private async glideOuijaCup(tokens: string[], finalSummary: string): Promise<void> {
+    this.ouijaBusy = true;
+    this.setOuijaButtonsDisabled(true);
+    let spelled = '';
+
+    for (const tok of tokens) {
+      if (this.state.phase !== 'ouija' || this.ouijaBroken) break;
+      const [lx, ty] = this.getOuijaCoord(tok);
+      this.elOuijaCup.style.left = `${lx}%`;
+      this.elOuijaCup.style.top = `${ty}%`;
+
+      // Mirror cup movement onto the 3D inverted glass on the hall table!
+      this.world.ouijaCup.position.set(
+        this.world.ouijaPos.x + ((lx - 50) / 100) * 0.78,
+        this.world.ouijaPos.y + 0.135,
+        this.world.ouijaPos.z + ((ty - 50) / 100) * 0.56
+      );
+
+      this.audio.play('object_move', 0.55, 0.85 + Math.random() * 0.25);
+      if (tok !== 'ที่พัก') {
+        spelled += spelled && tok.length > 1 ? ` ${tok}` : tok;
+        this.elOuijaAnswer.textContent = `ถ้วยแก้วกำลังเลื่อน... “${spelled}”`;
+      }
+      await new Promise((r) => setTimeout(r, 640));
+    }
+
+    if (this.state.phase === 'ouija' && !this.ouijaBroken) {
+      // Return cup to rest ("ที่พัก")
+      this.elOuijaCup.style.left = '50%';
+      this.elOuijaCup.style.top = '50%';
+      this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
+      this.elOuijaAnswer.textContent = finalSummary;
+    }
+
+    this.ouijaBusy = false;
+    this.setOuijaButtonsDisabled(false);
+  }
+
+  private async askOuija(question: 'near' | 'room' | 'evidence' | 'reveal'): Promise<void> {
+    if (this.ouijaBroken || this.ouijaBusy) return;
     this.ouijaUses++;
 
-    const cost = question === 'room' ? 18 : question === 'evidence' ? 22 : 20;
+    const cost = question === 'near' ? 12 : question === 'room' ? 18 : question === 'evidence' ? 22 : 20;
     this.sanity = Math.max(5, this.sanity - cost);
     this.audio.play('whisper_2', 0.85);
-    this.audio.play('object_move', 0.7);
-
-    // Move glass cup mysteriously on the table
-    this.world.ouijaCup.position.set(
-      this.world.ouijaPos.x + (Math.random() - 0.5) * 0.42,
-      this.world.ouijaPos.y + 0.045,
-      this.world.ouijaPos.z + (Math.random() - 0.5) * 0.28
-    );
 
     // Check cup shatter risk (Cursed Hunt!)
-    const shatterRisk = this.ouijaUses >= 3 || this.sanity < 25 || Math.random() < 0.25;
+    const shatterRisk = this.ouijaUses >= 4 || this.sanity < 22 || (this.ouijaUses >= 2 && Math.random() < 0.28);
     if (shatterRisk) {
       this.ouijaBroken = true;
       this.world.ouijaCup.visible = false;
+      this.elOuijaCup.classList.add('shattered');
+      this.elOuijaAnswer.textContent = 'เพล้ง!! ถ้วยแก้วแตกคาฝ่ามือ!!';
+      await new Promise((r) => setTimeout(r, 550));
       this.setPhase('playing');
       this.lockPointer();
       this.ghostCtrl.triggerCursedHunt(this.audio, {
@@ -354,20 +420,46 @@ export class GameEngine {
       return;
     }
 
-    if (question === 'room') {
-      const roomName = this.ghostCtrl.hauntedRoom.name;
-      this.elOuijaAnswer.textContent = `ถ้วยแก้วเลื่อนสะกดว่า... “${roomName}”`;
-      this.addLog(`ผีถ้วยแก้วบอกใบ้ห้องสิง: ${roomName}`);
+    if (question === 'near') {
+      const dist = this.playerPos.distanceTo(this.ghostCtrl.root.position);
+      const isNear = dist < 6.5 || this.ghostCtrl.hauntedRoom.id === 'hall';
+      const token = isNear ? 'ใช่' : 'ไม่ใช่';
+      this.addLog(`ถามผีถ้วยแก้วว่าอยู่ใกล้หรือไม่: "${token}"`);
+      await this.glideOuijaCup(
+        [token],
+        isNear ? 'ถ้วยแก้วพุ่งไปชี้ที่ “ใช่”... มันอยู่ใกล้มาก!' : 'ถ้วยแก้วเลื่อนไปที่ “ไม่ใช่”'
+      );
+    } else if (question === 'room') {
+      const roomSpells: Record<string, string[]> = {
+        hall: ['โ', 'ถ', 'ง'],
+        shrine: ['ห', 'อ', 'ง', 'พ', 'ร', 'ะ'],
+        bedroom: ['ห', 'อ', 'ง', 'น', 'อ', 'น'],
+        kitchen: ['ค', 'ร', 'ว'],
+        storage: ['เ', 'ก', 'บ', 'ข', 'อ', 'ง'],
+        veranda: ['ช', 'า', 'น', 'ห', 'ล', 'ง'],
+      };
+      const rName = this.ghostCtrl.hauntedRoom.name;
+      const tokens = roomSpells[this.ghostCtrl.hauntedRoom.id] ?? ['ห', 'อ', 'ง'];
+      this.addLog(`ผีถ้วยแก้วสะกดชื่อห้องสิง: ${rName}`);
+      await this.glideOuijaCup(tokens, `ถ้วยแก้วสะกดว่า... “${rName}”`);
     } else if (question === 'evidence') {
       const evId =
         this.ghostCtrl.ghost.evidence[Math.floor(Math.random() * this.ghostCtrl.ghost.evidence.length)];
+      const evSpells: Record<string, string[]> = {
+        incense_spiral: ['ธ', 'ป'],
+        holy_water_boil: ['น', 'า', 'ม', 'น', 'ต'],
+        powder_prints: ['ร', 'อ', 'ย', 'เ', 'ท', 'า'],
+        mirror_vision: ['ก', 'ร', 'ะ', 'จ', 'ก'],
+        flame_blue: ['ไ', 'ฟ', 'เ', 'ข', 'ย', 'ว'],
+        poltergeist: ['ข', 'อ', 'ง', 'ข', 'ย', 'บ'],
+      };
       const evName = getEvidenceById(evId).name;
-      this.elOuijaAnswer.textContent = `ถ้วยแก้วชี้คำใบ้อาถรรพ์... “${evName}”`;
       this.addLog(`ผีถ้วยแก้วเผยหลักฐาน 1 อย่าง: ${evName}`);
+      await this.glideOuijaCup(evSpells[evId] ?? ['ใช่'], `ถ้วยแก้วชี้ลักษณะอาถรรพ์... “${evName}”`);
     } else {
-      this.elOuijaAnswer.textContent = '“จงมองหาข้าในห้องที่ข้าสถิต...”';
       this.ghostCtrl.forceRevealForOuija(this.audio);
       this.addLog('อัญเชิญผีเผยร่างผ่านกระดานผีถ้วยแก้ว');
+      await this.glideOuijaCup(['ใช่', 'ม', 'า', 'แ', 'ล', 'ว'], '“ข้ามาแล้ว... จงมองหาข้าในห้องที่ข้าสถิต”');
     }
   }
 
@@ -385,10 +477,12 @@ export class GameEngine {
       );
     });
 
-    document.getElementById('btn-ouija-room')!.addEventListener('click', () => this.askOuija('room'));
-    document.getElementById('btn-ouija-evidence')!.addEventListener('click', () => this.askOuija('evidence'));
-    document.getElementById('btn-ouija-reveal')!.addEventListener('click', () => this.askOuija('reveal'));
+    document.getElementById('btn-ouija-near')!.addEventListener('click', () => void this.askOuija('near'));
+    document.getElementById('btn-ouija-room')!.addEventListener('click', () => void this.askOuija('room'));
+    document.getElementById('btn-ouija-evidence')!.addEventListener('click', () => void this.askOuija('evidence'));
+    document.getElementById('btn-ouija-reveal')!.addEventListener('click', () => void this.askOuija('reveal'));
     document.getElementById('btn-ouija-leave')!.addEventListener('click', () => {
+      if (this.ouijaBusy) return;
       this.audio.playRitualChime();
       this.setPhase('playing');
       this.lockPointer();

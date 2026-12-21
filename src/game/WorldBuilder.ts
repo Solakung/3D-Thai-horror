@@ -10,7 +10,7 @@ export interface WorldHandles {
   submitTablePos: THREE.Vector3;
   spiritHousePos: THREE.Vector3;
   ouijaPos: THREE.Vector3;
-  ouijaCup: THREE.Mesh;
+  ouijaCup: THREE.Object3D;
   ghostJar: THREE.Object3D | null;
   ghostJarPos: THREE.Vector3;
   ghostJarLight: THREE.PointLight;
@@ -384,6 +384,7 @@ export class WorldBuilder {
       theoModel,
       noraModel,
       ghostJarModel,
+      glassModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -398,6 +399,7 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/friend_theo.glb', 1.72),
       this.loadNormalized('assets/models/friend_nora.glb', 1.62),
       this.loadNormalized('assets/models/ghost_jar.glb', 0.68),
+      this.loadNormalized('assets/models/glass.glb', 0.13),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -607,9 +609,21 @@ export class WorldBuilder {
       friends.push({ id, name, role, group, lines, lineIndex: 0 });
     }
 
-    // 6. Thai Folklore Props: Phi Thuai Kaeo Board, Thai Ghost Jar (หม้อแม่นาค), Creepy Doll, Old Radio
+    // 6. Thai Folklore Props: Phi Thuai Kaeo Board (real image + inverted 3D glass), Ghost Jar, Creepy Doll, Old Radio
     const ouijaPos = new THREE.Vector3(-0.22, 0.94, -0.2);
-    const ouijaCup = this.addPhiThuaiKaeoBoard(scene, ouijaPos);
+    const ouijaCup = this.addPhiThuaiKaeoBoard(scene, ouijaPos, glassModel);
+
+    // Extra real 3D glass cups on kitchen table and near altar for rich atmosphere
+    if (glassModel) {
+      const kitchenGlass = glassModel.clone();
+      kitchenGlass.position.set(-7.45, 0.93, 0.35);
+      scene.add(kitchenGlass);
+
+      const altarGlass = glassModel.clone();
+      altarGlass.position.set(-6.1, 1.12, -8.25);
+      scene.add(altarGlass);
+    }
+
     const ghostJarPos = new THREE.Vector3(-4.6, 0.08, -7.2);
     const ghostJarLight = new THREE.PointLight(0xd93a26, 1.1, 4.2);
     ghostJarLight.position.set(ghostJarPos.x, 0.72, ghostJarPos.z);
@@ -647,46 +661,22 @@ export class WorldBuilder {
     };
   }
 
-  private addPhiThuaiKaeoBoard(scene: THREE.Scene, pos: THREE.Vector3): THREE.Mesh {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 384;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#e4d5b4';
-      ctx.fillRect(0, 0, 512, 384);
-      ctx.strokeStyle = '#3a1a12';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(14, 14, 484, 356);
-
-      ctx.fillStyle = '#7c1a12';
-      ctx.font = 'bold 30px serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('ผี ถ้ ว ย แ ก้ ว', 256, 56);
-
-      ctx.fillStyle = '#241710';
-      ctx.font = 'bold 24px serif';
-      ctx.fillText('ใช่     •     ไม่     •     ออก', 256, 102);
-
-      ctx.font = '22px serif';
-      ctx.fillText('ก ข ค ง จ ฉ ช ซ ฌ ญ ฎ ฏ ฐ ฑ', 256, 160);
-      ctx.fillText('ฒ ณ ด ต ถ ท ธ น บ ป ผ ฝ พ ฟ', 256, 206);
-      ctx.fillText('ภ ม ย ร ล ว ศ ษ ส ห ฬ อ ฮ', 256, 252);
-
-      ctx.fillStyle = '#7c1a12';
-      ctx.font = 'bold 26px serif';
-      ctx.fillText('เ ชิ ญ เ ข้ า   —   เ ชิ ญ อ อ ก', 256, 326);
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
+  private addPhiThuaiKaeoBoard(
+    scene: THREE.Scene,
+    pos: THREE.Vector3,
+    glassModel: THREE.Group | null
+  ): THREE.Object3D {
+    const tex = this.texLoader.load('assets/textures/pi_thuay_khaew.jpg');
     tex.colorSpace = THREE.SRGBColorSpace;
+
+    // 4:3 board matching real pi_thuay_khaew.jpg proportions
     const board = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.56),
+      new THREE.PlaneGeometry(0.84, 0.63),
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.9,
-        emissive: 0x261209,
-        emissiveIntensity: 0.35,
+        roughness: 0.88,
+        emissive: 0x26160c,
+        emissiveIntensity: 0.25,
       })
     );
     board.rotation.x = -Math.PI / 2;
@@ -694,21 +684,32 @@ export class WorldBuilder {
     board.userData = { interactType: 'ouija' };
     scene.add(board);
 
-    // Inverted glass cup (ถ้วยแก้วคว่ำ)
-    const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.068, 0.085, 14),
-      new THREE.MeshStandardMaterial({
-        color: 0xdff5f0,
-        transparent: true,
-        opacity: 0.65,
-        roughness: 0.12,
-        metalness: 0.15,
-      })
-    );
-    cup.position.set(pos.x, pos.y + 0.045, pos.z);
-    cup.userData = { interactType: 'ouija' };
+    // Inverted real 3D glass cup (คว่ำแก้วบนช่อง "ที่พัก"!)
+    let cup: THREE.Object3D;
+    if (glassModel) {
+      cup = glassModel.clone();
+      cup.rotation.x = Math.PI; // Flip glass upside down!
+      cup.position.set(pos.x, pos.y + 0.135, pos.z);
+      cup.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'ouija' };
+        }
+      });
+    } else {
+      cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.068, 0.085, 14),
+        new THREE.MeshStandardMaterial({
+          color: 0xdff5f0,
+          transparent: true,
+          opacity: 0.65,
+          roughness: 0.12,
+          metalness: 0.15,
+        })
+      );
+      cup.position.set(pos.x, pos.y + 0.045, pos.z);
+      cup.userData = { interactType: 'ouija' };
+    }
     scene.add(cup);
-
     return cup;
   }
 

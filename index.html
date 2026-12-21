@@ -220,11 +220,17 @@
       <div class="modal-card ouija-card">
         <p class="result-badge">ของต้องห้ามกลางเรือน • เสี่ยงถ้วยแก้วแตก!</p>
         <h2>กระดานผีถ้วยแก้ว</h2>
-        <p class="ouija-warning">
-          แตะขอบถ้วยแก้วแล้วเอ่ยคำถาม... แต่ทุกคำถามจะสูบขวัญอย่างหนัก และหากวิญญาณพิโรธ ถ้วยแก้วจะแตกเกิดการล่าทันที!
-        </p>
-        <div id="ouija-answer" class="ouija-answer">ถ้วยแก้วสั่นไหวเบาๆ รอรับคำถาม...</div>
+
+        <div class="ouija-board-stage" id="ouija-board-stage">
+          <img src="assets/textures/pi_thuay_khaew.jpg" alt="กระดานผีถ้วยแก้ว" class="ouija-board-img" />
+          <div id="ouija-ui-cup" class="ouija-ui-cup" style="left: 50%; top: 50%"></div>
+        </div>
+
+        <div id="ouija-answer" class="ouija-answer">ถ้วยแก้ววางอยู่ที่ “ที่พัก”... จงเอ่ยคำถาม</div>
         <div class="ouija-questions">
+          <button id="btn-ouija-near" class="btn-secondary" type="button">
+            “ท่านอยู่ใกล้ข้าตอนนี้ใช่หรือไม่?” (-12% ขวัญ)
+          </button>
           <button id="btn-ouija-room" class="btn-secondary" type="button">
             “ท่านสถิตอยู่ห้องใด?” (-18% ขวัญ)
           </button>

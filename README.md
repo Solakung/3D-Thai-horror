@@ -30,4 +30,6 @@ npm run build
 
 ## เครดิตโมเดล 3D (Credits)
 - This work is based on **"Thai ghost jar หม้อแม่นาค"** (https://sketchfab.com/3d-models/thai-ghost-jar-65f50a38e11f4122b688da7bbf938746) by **N0M4DXII** (https://sketchfab.com/n0madxii) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
+- This work is based on **"glass"** (https://sketchfab.com/3d-models/glass-91535afacf004ff8b9bb5db7c1641441) by **momechen** (https://sketchfab.com/momechen) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+
 
