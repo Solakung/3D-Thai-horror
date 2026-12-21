@@ -28,6 +28,7 @@ export class GhostController {
   public isManifested = false;
   public playerDetectedDuringHunt = false;
   public huntWarningActive = false;
+  public tutorialSafeMode = false;
 
   private roamTarget = new THREE.Vector3();
   private huntPatrolTarget = new THREE.Vector3();
@@ -721,6 +722,7 @@ export class GhostController {
 
     // Check Hunt trigger -> starts with 2.8s Thai Midnight Dog Howl omen!
     if (
+      !this.tutorialSafeMode &&
       this.huntCooldown <= 0 &&
       playerSanity <= this.ghost.huntSanityThreshold &&
       playerRoom !== 'porch' &&

@@ -36,6 +36,9 @@ export interface WorldHandles {
   lightningLight: THREE.DirectionalLight;
   rainParticles: THREE.Points;
   fireflyParticles: THREE.Points;
+  monkGuide: THREE.Group;
+  monkLight: THREE.PointLight;
+  monkBeacon: THREE.Mesh;
 }
 
 export class WorldBuilder {
@@ -864,6 +867,9 @@ export class WorldBuilder {
     const fireflyParticles = new THREE.Points(ffGeo, ffMat);
     scene.add(fireflyParticles);
 
+    // 10. Luang Ta (หลวงตา) 3D Monk Guide NPC for Story Tutorial Mode (hidden during normal nights)
+    const { monkGuide, monkLight, monkBeacon } = this.buildMonkGuideNPC(scene, lanternModel);
+
     return {
       colliders,
       doors,
@@ -888,7 +894,116 @@ export class WorldBuilder {
       lightningLight,
       rainParticles,
       fireflyParticles,
+      monkGuide,
+      monkLight,
+      monkBeacon,
     };
+  }
+
+  private buildMonkGuideNPC(
+    scene: THREE.Scene,
+    lanternModel: THREE.Group | null
+  ): { monkGuide: THREE.Group; monkLight: THREE.PointLight; monkBeacon: THREE.Mesh } {
+    const monkGuide = new THREE.Group();
+    monkGuide.visible = false;
+
+    const robeMat = new THREE.MeshStandardMaterial({ color: 0x8e4814, roughness: 0.88 });
+    const sashMat = new THREE.MeshStandardMaterial({ color: 0x672d09, roughness: 0.85 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc9936a, roughness: 0.72 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd1a243, metalness: 0.72, roughness: 0.3 });
+
+    // Lower robe (สบง)
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.31, 0.9, 14), robeMat);
+    skirt.position.y = 0.45;
+    monkGuide.add(skirt);
+
+    // Upper torso draped in ochre jiwon robe (จีวร)
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.56, 14), robeMat);
+    torso.position.y = 1.15;
+    monkGuide.add(torso);
+
+    // Folded Sanghati shoulder sash across left shoulder
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.46), sashMat);
+    sash.position.set(-0.1, 1.18, 0);
+    sash.rotation.z = -0.22;
+    monkGuide.add(sash);
+
+    // Shaved head & neck
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 10), skinMat);
+    neck.position.y = 1.47;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 14), skinMat);
+    head.position.y = 1.62;
+    head.scale.set(0.95, 1.05, 0.98);
+    monkGuide.add(neck, head);
+
+    // Subtle calm eyes facing +Z
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1c120b });
+    for (const ex of [-0.048, 0.048]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+      eye.position.set(ex, 1.63, 0.132);
+      monkGuide.add(eye);
+    }
+
+    // Left arm draped in robe holding brass holy-water bowl
+    const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.44, 10), robeMat);
+    leftArm.position.set(-0.27, 1.15, 0.12);
+    leftArm.rotation.x = -0.65;
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), brassMat);
+    bowl.position.set(-0.22, 1.0, 0.34);
+    monkGuide.add(leftArm, bowl);
+
+    // Right bare arm holding glowing oil lantern forward
+    const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.46, 10), skinMat);
+    rightArm.position.set(0.26, 1.15, 0.16);
+    rightArm.rotation.x = -0.85;
+    monkGuide.add(rightArm);
+
+    const lanternHolder = new THREE.Group();
+    lanternHolder.position.set(0.28, 0.96, 0.42);
+    if (lanternModel) {
+      const lClone = lanternModel.clone();
+      lClone.scale.multiplyScalar(0.85);
+      lClone.position.y = -0.18;
+      lanternHolder.add(lClone);
+    } else {
+      const lBody = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.22, 10), brassMat);
+      lanternHolder.add(lBody);
+    }
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.025, 0.07, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffd37a })
+    );
+    flame.position.y = -0.02;
+    lanternHolder.add(flame);
+    monkGuide.add(lanternHolder);
+
+    // Warm comforting golden aura light so Luang Ta is always clearly visible as a guide
+    const monkLight = new THREE.PointLight(0xffb85c, 2.3, 8.0, 1.6);
+    monkLight.position.set(0.22, 1.28, 0.45);
+    monkGuide.add(monkLight);
+
+    // Gentle golden floor ring beacon
+    const monkBeacon = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.56, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xf4c868,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+      })
+    );
+    monkBeacon.rotation.x = -Math.PI / 2;
+    monkBeacon.position.y = 0.03;
+    monkGuide.add(monkBeacon);
+
+    monkGuide.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.userData = { interactType: 'monk_guide' };
+      }
+    });
+
+    scene.add(monkGuide);
+    return { monkGuide, monkLight, monkBeacon };
   }
 
   private addPhiThuaiKaeoBoard(

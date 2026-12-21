@@ -130,38 +130,13 @@
 
         <div class="title-actions">
           <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
+          <button id="btn-start-tutorial" class="btn-tutorial">🕯️ ฝึกทำพิธีกับหลวงตา</button>
           <button id="btn-open-bestiary" class="btn-secondary">📖 ทำเนียบผี (<span id="btn-bestiary-count">0/6</span>)</button>
+          <button id="btn-toggle-guide" class="btn-secondary">📜 คู่มือภาพ</button>
           <button id="btn-open-settings-lobby" class="btn-ghost">⚙ ตั้งค่า</button>
-          <button id="btn-toggle-guide" class="btn-ghost">คู่มือการเล่น</button>
         </div>
 
         <div id="loading-status" class="loading-status">กำลังเตรียมเรือนร้างและของขลัง...</div>
-
-        <div id="guide-drawer" class="guide-drawer hidden">
-          <div class="guide-grid">
-            <div>
-              <h3>การบังคับ</h3>
-              <ul>
-                <li><kbd>W A S D</kbd> เดินสำรวจ / <kbd>Shift</kbd> วิ่งหนี</li>
-                <li><kbd>เมาส์</kbd> หันมองรอบตัว / <kbd>1 – 6</kbd> เลือกของขลัง</li>
-                <li><kbd>คลิกซ้าย</kbd> หรือ <kbd>F</kbd> ใช้งาน / วางของขลัง</li>
-                <li><kbd>คลิกขวาค้าง</kbd> ส่องกระจก / <kbd>C</kbd> ก้มมองลอดหว่างขา</li>
-                <li><kbd>E</kbd> เปิดประตู / หลบในตู้เสื้อผ้า / ไหว้ศาล / เล่นผีถ้วยแก้ว / สะกดหม้อ</li>
-                <li><kbd>J</kbd> หรือ <kbd>Tab</kbd> เปิดสมุดบันทึกหมอผี</li>
-                <li><kbd>มือถือ</kbd> จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มขวาใช้งาน</li>
-              </ul>
-            </div>
-            <div>
-              <h3>วิธีระบุชนิดผี &amp; เอาชีวิตรอด</h3>
-              <ul>
-                <li>ผีแต่ละตนมี<strong>หลักฐานอาถรรพ์ 3 อย่าง</strong>ไม่ซ้ำกัน</li>
-                <li>ไหว้ศาลพระภูมิก่อนเข้าบ้านเพื่อรับบัฟ <strong>“เจ้าที่คุ้มครอง”</strong></li>
-                <li>เมื่อได้ยินเสียงหมาหอน ผีจะออกล่า — รีบหนีไปหลบใน<strong>ตู้เสื้อผ้าโบราณ</strong>แล้วดับตะเกียง!</li>
-                <li>ได้หลักฐานครบ 3 อย่างแล้ว กลับมาส่งคำตอบที่โต๊ะหน้าศาลหรือในสมุด (<kbd>J</kbd>)</li>
-              </ul>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -221,6 +196,28 @@
             <span>ใช้ของขลัง</span>
           </button>
         </div>
+      </div>
+
+      <!-- Luang Ta Story Tutorial Dialogue Banner (visible only in Tutorial Mode) -->
+      <div id="tutorial-banner" class="hidden">
+        <img
+          src="assets/textures/monk_portrait.jpg"
+          alt="หลวงตา"
+          class="tutorial-monk-avatar"
+        />
+        <div class="tutorial-body">
+          <div class="tutorial-top-row">
+            <span class="tutorial-speaker">หลวงตา • คืนฝึกทำพิธี (ปลอดภัย 100%)</span>
+            <span class="tutorial-step-pill" id="tutorial-step-pill">ขั้นที่ 1 / 7</span>
+          </div>
+          <div class="tutorial-dialogue" id="tutorial-dialogue">
+            “คืนนี้หลวงตาพาเอ็งมาช่วยทำพิธีตรวจเรือนร้างหลังนี้... ไม่ต้องกลัวนะโยม ตามหลวงตามาเถอะ”
+          </div>
+          <div class="tutorial-task" id="tutorial-task">
+            ภารกิจ: เดินไปไหว้ศาลพระภูมิหน้าบ้าน [E]
+          </div>
+        </div>
+        <button id="btn-exit-tutorial" class="tutorial-exit-btn" type="button">ออกฝึก</button>
       </div>
 
       <!-- Bottom occult hotbar -->
@@ -328,12 +325,14 @@
     <div id="pause-overlay" class="screen-overlay hidden">
       <div class="modal-card compact">
         <h2>พักหายใจชั่วครู่</h2>
-        <p>คลิกปุ่มด้านล่างเพื่อกลับเข้าสู่บ้านไม้ร้าง หรือเปิดสมุดบันทึก</p>
+        <p>คลิกปุ่มด้านล่างเพื่อกลับเข้าสู่บ้านไม้ร้าง เปิดสมุดบันทึก หรืออ่านคู่มือภาพ</p>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">เล่นต่อ</button>
           <button id="btn-pause-journal" class="btn-secondary">เปิดสมุดบันทึก</button>
+          <button id="btn-pause-guide" class="btn-secondary">📜 คู่มือภาพ</button>
           <button id="btn-open-settings-pause" class="btn-secondary">⚙ ตั้งค่า</button>
-          <button id="btn-restart-pause" class="btn-ghost">เริ่มคืนใหม่ (สุ่มผีใหม่)</button>
+          <button id="btn-restart-pause" class="btn-ghost">เริ่มคืนใหม่</button>
+          <button id="btn-pause-lobby" class="btn-ghost">กลับหน้า Lobby</button>
         </div>
       </div>
     </div>
@@ -556,6 +555,86 @@
 
         <div class="modal-actions">
           <button id="btn-close-settings-done" class="btn-primary">บันทึกและปิด</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Illustrated Visual Guide Modal (คู่มือภาพปนข้อความ) -->
+    <div id="guide-modal" class="screen-overlay hidden">
+      <div class="modal-card guide-modal-card">
+        <div class="bestiary-header">
+          <div>
+            <p class="title-eyebrow" style="margin-bottom: 2px">ตำราล่าท้าผีฉบับไร้เทคโนโลยี</p>
+            <h2>📜 คู่มือการเล่น (ฉบับภาพประกอบ)</h2>
+          </div>
+          <button id="btn-close-guide" class="btn-close" aria-label="ปิดคู่มือ">✕ ปิด</button>
+        </div>
+
+        <div class="guide-controls-strip">
+          <span><strong>เดิน:</strong> <kbd>W A S D</kbd> / จอยซ้าย (มือถือ)</span>
+          <span><strong>วิ่ง:</strong> <kbd>Shift</kbd></span>
+          <span><strong>โต้ตอบ/เก็บของ:</strong> <kbd>E</kbd></span>
+          <span><strong>ใช้ของขลัง:</strong> <kbd>คลิกซ้าย</kbd> / <kbd>F</kbd></span>
+          <span><strong>ส่องกระจก/ลอดหว่างขา:</strong> <kbd>คลิกขวา</kbd> / <kbd>C</kbd></span>
+          <span><strong>สมุดบันทึก &amp; แผนผัง:</strong> <kbd>J</kbd></span>
+        </div>
+
+        <div class="guide-visual-grid">
+          <article class="guide-visual-card">
+            <img src="assets/textures/guide_tools.jpg" alt="ของขลังทั้ง 6 ชิ้น" class="guide-visual-img" />
+            <div class="guide-visual-content">
+              <h3>1. ของขลังไร้เทคโนโลยีทั้ง 6 ชิ้น</h3>
+              <ul>
+                <li><strong>[1] ตะเกียงน้ำมัน:</strong> ส่องทางและสังเกตเปลวไฟ — กดดับทันทีเมื่อผีออกล่า!</li>
+                <li><strong>[2] ธูป / [3] ขันน้ำมนต์ / [4] แป้ง-ข้าวสาร:</strong> วางทิ้งไว้กลางห้องผีสิงเพื่อจับหลักฐาน (กด <strong>[E]</strong> เก็บธูป/ขันน้ำมนต์/ผ้ายันต์ย้ายห้องได้)</li>
+                <li><strong>[5] กระจกโบราณ / [C] ลอดหว่างขา:</strong> ใช้ส่องหาดวงไฟและเงาวิญญาณ</li>
+                <li><strong>[6] ผ้ายันต์แดง:</strong> วางดักหรือชูขับไล่ผีขณะออกล่าได้ทันที</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="guide-visual-card">
+            <img src="assets/textures/guide_evidence.jpg" alt="วิธีสังเกตหลักฐานอาถรรพ์" class="guide-visual-img" />
+            <div class="guide-visual-content">
+              <h3>2. จับหลักฐาน 3 อย่างเพื่อระบุชื่อผี</h3>
+              <ul>
+                <li>ผีแต่ละตนมีหลักฐาน <strong>3 อย่างไม่ซ้ำกัน</strong> — ต้องรอให้ของขลังค่อยๆ แสดงผล (8–15 วิ)</li>
+                <li><strong>เปลวตะเกียงสีเขียว</strong>, <strong>ควันธูปม้วนแดง-เขียว</strong>, <strong>ขันน้ำมนต์เดือดดำ</strong>, <strong>รอยเท้าบนแป้ง</strong>, <strong>เงาผ่านกระจก</strong> และ <strong>ข้าวของขยับ/เก้าอี้โยกเอง</strong></li>
+                <li>เปิดสมุด <strong>[J]</strong> เพื่อดู <strong>แผนผังบ้าน</strong> ติ๊กหลักฐานตัดช้อยส์ แล้วส่งคำตอบ!</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="guide-visual-card">
+            <img src="assets/textures/guide_survival.jpg" alt="การเอาชีวิตรอดตอนผีออกล่า" class="guide-visual-img" />
+            <div class="guide-visual-content">
+              <h3>3. เอาชีวิตรอดเมื่อหมาหอน (Hunt!)</h3>
+              <ul>
+                <li>เสียง <strong>หมาหอนโหยหวน</strong> คือลางเตือน 2.8 วิ ก่อนประตูหน้าบ้านจะกระแทกล็อก!</li>
+                <li>รีบวิ่งไปหลบใน <strong>ตู้เสื้อผ้าโบราณ</strong> (ห้องนอนยาย / ห้องเก็บของ) หรือปิดประตูห้อง แล้ว <strong>ดับตะเกียง</strong> อยู่นิ่งๆ</li>
+                <li>หากจวนตัว กดถือ <strong>ผ้ายันต์แดง [6]</strong> แล้วกดใช้งานเพื่อไล่ผีถอยหนี</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="guide-visual-card">
+            <img src="assets/textures/guide_rituals.jpg" alt="พิธีกรรมและความเชื่อไทย" class="guide-visual-img" />
+            <div class="guide-visual-content">
+              <h3>4. พิธีกรรม &amp; ของต้องห้ามในเรือน</h3>
+              <ul>
+                <li><strong>ศาลพระภูมิหน้าบ้าน:</strong> ไหว้ขอขมาก่อนเข้าเรือนเพื่อรับบัฟ <em>“เจ้าที่คุ้มครอง”</em> (ขวัญลดช้าลง 90 วิ) และกลับมาไหว้เรียกขวัญได้</li>
+                <li><strong>หิ้งพระไม้สัก &amp; หม้อแม่นาค (ห้องพระ):</strong> กราบพระเพิ่มขวัญ +22% (ระวังผีอาฆาตแรงดับเทียน!) / สะกดหม้อให้ผีสงบ 45 วิ</li>
+                <li><strong>กระดานผีถ้วยแก้ว (ห้องโถง):</strong> ถามชื่อห้องหรือหลักฐานได้ แต่ขวัญจะลดเรื่อยๆ จนมือสั่นเสี่ยงทำแก้วคว่ำ!</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="guide-modal-footer">
+          <button id="btn-guide-start-tutorial" class="btn-tutorial" type="button">
+            🕯️ เข้าโหมดฝึกทำพิธีกับหลวงตา (ปลอดภัย 100%)
+          </button>
+          <button id="btn-close-guide-bottom" class="btn-primary" type="button">เข้าใจแล้ว — ปิดคู่มือ</button>
         </div>
       </div>
     </div>

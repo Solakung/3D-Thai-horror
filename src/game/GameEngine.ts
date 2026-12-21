@@ -7,6 +7,7 @@ import {
   getGhostById,
   getRoomAt,
   GHOSTS,
+  HAUNTABLE_ROOMS,
   TOOL_ORDER,
 } from './ghostData';
 import { OccultToolsManager } from './OccultTools';
@@ -25,6 +26,65 @@ import type {
   ToolId,
 } from './types';
 import { WorldBuilder, type WardrobeHidingSpot, type WorldHandles } from './WorldBuilder';
+
+interface TutorialStepDef {
+  dialogue: string;
+  taskDesktop: string;
+  taskTouch: string;
+  monkPos: [number, number, number];
+}
+
+const TUTORIAL_STEPS: TutorialStepDef[] = [
+  {
+    dialogue:
+      '“เจริญพรโยม... คืนนี้หลวงตาพาเอ็งมาช่วยทำพิธีตรวจเรือนร้าง ไม่ต้องกลัวนะ หลวงตาสวดกันอาถรรพ์ไว้แล้ว ผีทำร้ายไม่ได้ ลองเดินมาไหว้ขอขมาเจ้าที่ตรงศาลพระภูมิก่อนเข้าบ้าน”',
+    taskDesktop: 'เดินไปหน้าศาลพระภูมิ (ซ้ายมือของลาน) แล้วกด [E] ไหว้ขอขมาเจ้าที่',
+    taskTouch: 'เดินไปหน้าศาลพระภูมิ แล้วแตะปุ่ม "ไหว้ศาล"',
+    monkPos: [-3.1, 0, 11.4],
+  },
+  {
+    dialogue:
+      '“ดีมากโยม เจ้าที่เปิดทางรับรู้แล้ว... ตามหลวงตาเข้าไปที่ห้องโถงกลางเถอะ เปิดประตูหน้าบ้านแล้วเดินตามแสงตะเกียงหลวงตาเข้ามาเลย”',
+    taskDesktop: 'เดินขึ้นชานหน้าบ้าน เปิดประตูหน้า [E] แล้วเดินเข้า "ห้องโถงกลาง"',
+    taskTouch: 'เดินขึ้นชานหน้าบ้าน แตะ "เปิดประตู" แล้วเข้า "ห้องโถงกลาง"',
+    monkPos: [-1.7, 0.08, 1.6],
+  },
+  {
+    dialogue:
+      '“จำไว้ให้มั่นนะโยม... หากได้ยินเสียงหมาหอนเมื่อไหร่ ผีจะออกล่าทันที! เอ็งต้องรีบดับตะเกียงไม่ให้มันเห็น ลองกดดับแล้วจุดตะเกียงดูสักครั้งสิ”',
+    taskDesktop: 'เลือกตะเกียง [1] แล้วคลิกซ้าย หรือกด [F] เพื่อดับ/จุดตะเกียง',
+    taskTouch: 'เลือกช่องตะเกียง แล้วแตะปุ่ม "ดับตะเกียง"',
+    monkPos: [-2.0, 0.08, 0.4],
+  },
+  {
+    dialogue:
+      '“เก่งมาก! คืนนี้หลวงตาสัมผัสไอเย็นของดวงวิญญาณได้กลางห้องโถงนี้ ลองเลือกธูป 3 ดอก [2] ปักลงพื้นแล้วรอดูควันธูปสักครู่สิ (ถ้าวางผิดห้องกด [E] เก็บย้ายได้นะ)”',
+    taskDesktop: 'กด [2] เลือกธูป 3 ดอก แล้วคลิกซ้ายหรือกด [F] ปักลงพื้นห้องโถง',
+    taskTouch: 'แตะช่อง "ธูป 3 ดอก" แล้วแตะปุ่ม "ปักธูป" กลางห้องโถง',
+    monkPos: [-1.9, 0.08, -1.2],
+  },
+  {
+    dialogue:
+      '“เห็นควันธูปม้วนสีเขียว-แดงไหมโยม? นั่นคือหลักฐานอย่างแรก! ทีนี้ลองส่องกระจกโบราณ หรือก้มมองลอดหว่างขาดูสิ จะเห็นดวงไฟวิญญาณลอยอยู่!”',
+    taskDesktop: 'กดคลิกขวาค้าง (ส่องกระจก) หรือกด [C] ก้มมองลอดหว่างขา ค้างไว้สักครู่',
+    taskTouch: 'แตะปุ่ม "ส่องกระจก" หรือ "ลอดหว่างขา" กลางห้องโถง',
+    monkPos: [1.9, 0.08, -1.1],
+  },
+  {
+    dialogue:
+      '“ยอดเยี่ยมโยม! ก่อนปิดพิธี ตามหลวงตามาทางห้องเก็บของด้านขวา ลองเข้าไปหลบในตู้เสื้อผ้าโบราณดูสักครั้ง จะได้คุ้นมือเวลาผีออกล่าจริง”',
+    taskDesktop: 'เดินเข้าห้องเก็บของ (ด้านขวา) แล้วกด [E] เข้าหลบในตู้เสื้อผ้าโบราณ',
+    taskTouch: 'เดินเข้าห้องเก็บของ แล้วแตะ "หลบในตู้" หน้าตู้เสื้อผ้าโบราณ',
+    monkPos: [4.8, 0.08, 0.85],
+  },
+  {
+    dialogue:
+      '“ครบทุกกระบวนพิธีแล้วโยม! ลองเปิดสมุดบันทึกดูแผนผังบ้าน ติ๊กหลักฐานของ “ผีนางตานี” (ควันธูปม้วน + เงาผ่านกระจก + ไฟตะเกียงเขียว) แล้วกดยืนยันคำตอบเพื่อจบพิธีฝึกได้เลย!”',
+    taskDesktop: 'กด [J] เปิดสมุดบันทึก ติ๊กหลักฐาน แล้วเลือก “ผีนางตานี” กดส่งคำตอบ',
+    taskTouch: 'แตะปุ่ม "สมุด [J]" มุมขวาบน เลือก “ผีนางตานี” แล้วกดส่งคำตอบ',
+    monkPos: [1.6, 0.08, 2.0],
+  },
+];
 
 export class GameEngine {
   private canvas: HTMLCanvasElement;
@@ -76,6 +136,12 @@ export class GameEngine {
   private lightningFlashTimer = 0;
   private thunderPendingTimer = 0;
 
+  // Luang Ta Story Tutorial Mode state
+  private isTutorial = false;
+  private tutorialStep = 0;
+  private tutorialMirrorTimer = 0;
+  private monkTargetPos = new THREE.Vector3(-3.1, 0, 11.4);
+
   // Mobile / Touch Input
   private isTouchDevice = false;
   private joyX = 0;
@@ -101,7 +167,8 @@ export class GameEngine {
       | 'ghost_jar'
       | 'wardrobe'
       | 'buddha_altar'
-      | 'pickup_tool';
+      | 'pickup_tool'
+      | 'monk_guide';
     id?: string;
     toolType?: 'incense' | 'holy_water' | 'yant';
     toolIndex?: number;
@@ -128,6 +195,12 @@ export class GameEngine {
   private elBestiary = document.getElementById('bestiary-overlay')!;
   private elBestiaryGrid = document.getElementById('bestiary-grid')!;
   private elSettings = document.getElementById('settings-overlay')!;
+  private elGuideModal = document.getElementById('guide-modal')!;
+  private elTutorialBanner = document.getElementById('tutorial-banner')!;
+  private elTutorialStepPill = document.getElementById('tutorial-step-pill')!;
+  private elTutorialDialogue = document.getElementById('tutorial-dialogue')!;
+  private elTutorialTask = document.getElementById('tutorial-task')!;
+  private elStartTutorialBtn = document.getElementById('btn-start-tutorial') as HTMLButtonElement;
   private elOptSensitivity = document.getElementById('opt-sensitivity') as HTMLInputElement;
   private elValSensitivity = document.getElementById('val-sensitivity')!;
   private elOptMasterVol = document.getElementById('opt-master-vol') as HTMLInputElement;
@@ -265,33 +338,64 @@ export class GameEngine {
 
   public async boot(): Promise<void> {
     this.elStartBtn.disabled = true;
+    this.elStartTutorialBtn.disabled = true;
     this.world = await this.worldBuilder.build(this.scene, (msg) => {
       this.elLoading.textContent = msg;
     });
     this.applySettings();
     this.elLoading.textContent = 'กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...';
     await this.tools.loadRealLanternModel();
-    await this.startNewNight(false);
+    await this.startNewNight(false, false);
 
     this.assetsReady = true;
-    this.elLoading.textContent = 'เรือนร้างพร้อมแล้ว — คลิกเพื่อเริ่มคืนล่าท้าผี';
+    this.elLoading.textContent = 'เรือนร้างพร้อมแล้ว — คลิกเพื่อเริ่มคืนล่าท้าผี หรือฝึกทำพิธีกับหลวงตา';
     this.elStartBtn.disabled = false;
+    this.elStartTutorialBtn.disabled = false;
 
     this.animate();
   }
 
-  public async startNewNight(enterPlaying = true): Promise<void> {
+  private setTutorialStep(step: number): void {
+    this.tutorialStep = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, step));
+    const def = TUTORIAL_STEPS[this.tutorialStep];
+    this.elTutorialStepPill.textContent = `ขั้นที่ ${this.tutorialStep + 1} / ${TUTORIAL_STEPS.length}`;
+    this.elTutorialDialogue.textContent = def.dialogue;
+    this.elTutorialTask.textContent = `ภารกิจ: ${this.isTouchDevice ? def.taskTouch : def.taskDesktop}`;
+    this.monkTargetPos.set(def.monkPos[0], def.monkPos[1], def.monkPos[2]);
+
+    // When Luang Ta leads player to Storage Room wardrobe (step 5), gently open the storage door!
+    if (this.tutorialStep === 5) {
+      const storageDoor = this.world.doors.find((d) => d.id === 'storage');
+      if (storageDoor) storageDoor.isOpen = true;
+    }
+  }
+
+  private advanceTutorialStep(expectedStep: number): void {
+    if (!this.isTutorial || this.tutorialStep !== expectedStep) return;
+    if (expectedStep + 1 < TUTORIAL_STEPS.length) {
+      this.audio.playRitualChime();
+      this.setTutorialStep(expectedStep + 1);
+    }
+  }
+
+  public async startNewNight(enterPlaying = true, tutorialMode = false): Promise<void> {
     const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
     const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
 
+    this.isTutorial = tutorialMode;
+    this.tutorialStep = 0;
+    this.tutorialMirrorTimer = 0;
     this.state = this.createInitialState();
+    if (tutorialMode) {
+      this.state.ghostId = 'nang_tani';
+    }
     this.state.players.local.name = this.profileMgr.profile.playerName;
     this.playerPos.set(0, 1.65, 13.8);
     this.yaw = 0;
     this.pitch = 0;
     this.camera.fov = 70;
     this.camera.updateProjectionMatrix();
-    this.sanity = diff.startSanity;
+    this.sanity = tutorialMode ? 100 : diff.startSanity;
     this.playerRoom = 'yard';
     this.mirrorHeldRight = false;
     this.mirrorToggleTool = false;
@@ -305,7 +409,7 @@ export class GameEngine {
     this.jumpscareFallPlayed = false;
     this.lowSanityWarned = false;
     this.panicBreathCooldown = 0;
-    this.spiritPrayLeft = diff.spiritPrays + loadout.extraSpiritPrays;
+    this.spiritPrayLeft = tutorialMode ? 5 : diff.spiritPrays + loadout.extraSpiritPrays;
     this.prayedBeforeEntering = false;
     this.enteredHouseOnce = false;
     this.blessingTimer = 0;
@@ -326,6 +430,7 @@ export class GameEngine {
     this.elFaintOverlay.classList.remove('active');
     this.elJumpscareOverlay.classList.remove('active');
     this.elWardrobeOverlay.classList.remove('active');
+    this.elTutorialBanner.classList.toggle('hidden', !tutorialMode);
     this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
     this.elOuijaTrembleWarn.classList.add('hidden');
     this.elOuijaCup.style.left = '50%';
@@ -350,12 +455,32 @@ export class GameEngine {
       d.pivot.rotation.y = d.closedAngle;
     }
 
+    // Show & place Luang Ta 3D Monk Guide only in Tutorial Mode
+    this.world.monkGuide.visible = tutorialMode;
+    if (tutorialMode) {
+      const startPos = TUTORIAL_STEPS[0].monkPos;
+      this.world.monkGuide.position.set(startPos[0], startPos[1], startPos[2]);
+      this.setTutorialStep(0);
+    }
+
     this.applySettings();
 
-    this.tools.resetAll(loadout);
-    this.ghostCtrl.configureRun(diff.huntDurationSec, diff.huntSpeedMult, loadout.mirrorSpeedMult);
+    this.tools.resetAll(
+      tutorialMode
+        ? { extraIncense: 2, extraHolyWater: 1, extraYant: 1, evidenceSpeedMult: 3.2 }
+        : loadout
+    );
+    this.ghostCtrl.tutorialSafeMode = tutorialMode;
+    this.ghostCtrl.configureRun(
+      diff.huntDurationSec,
+      diff.huntSpeedMult,
+      tutorialMode ? 2.6 : loadout.mirrorSpeedMult
+    );
     const ghostDef = getGhostById(this.state.ghostId);
-    await this.ghostCtrl.spawnForNight(ghostDef);
+    const fixedHall = tutorialMode
+      ? HAUNTABLE_ROOMS.find((r) => r.id === 'hall')
+      : undefined;
+    await this.ghostCtrl.spawnForNight(ghostDef, fixedHall);
     this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
 
     this.elHuntOverlay.classList.remove('active');
@@ -367,10 +492,18 @@ export class GameEngine {
     if (enterPlaying) {
       this.setPhase('playing');
       this.lockPointer();
-      this.showToast(
-        `${diff.name} (${diff.badge}) • ${loadout.name} — แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!`,
-        false
-      );
+      if (tutorialMode) {
+        this.audio.playRitualChime();
+        this.showToast(
+          'คืนฝึกทำพิธีกับหลวงตา — เดินตามหลวงตา (แสงไฟสีทอง) ไปทีละขั้นได้เลย!',
+          false
+        );
+      } else {
+        this.showToast(
+          `${diff.name} (${diff.badge}) • ${loadout.name} — แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!`,
+          false
+        );
+      }
     }
   }
 
@@ -662,8 +795,42 @@ export class GameEngine {
       this.lockPointer();
     });
 
-    document.getElementById('btn-toggle-guide')!.addEventListener('click', () => {
-      document.getElementById('guide-drawer')!.classList.toggle('hidden');
+    this.elStartTutorialBtn.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      this.renderLobbyUI();
+      await this.audio.init();
+      this.applySettings();
+      await this.startNewNight(true, true);
+    });
+
+    const openGuide = () => {
+      this.elGuideModal.classList.remove('hidden');
+    };
+    const closeGuide = () => {
+      this.elGuideModal.classList.add('hidden');
+    };
+    document.getElementById('btn-toggle-guide')!.addEventListener('click', openGuide);
+    document.getElementById('btn-pause-guide')!.addEventListener('click', openGuide);
+    document.getElementById('btn-close-guide')!.addEventListener('click', closeGuide);
+    document.getElementById('btn-close-guide-bottom')!.addEventListener('click', closeGuide);
+    document.getElementById('btn-guide-start-tutorial')!.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      closeGuide();
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      this.renderLobbyUI();
+      await this.audio.init();
+      this.applySettings();
+      await this.startNewNight(true, true);
+    });
+
+    document.getElementById('btn-exit-tutorial')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.isTutorial = false;
+      this.world.monkGuide.visible = false;
+      this.elTutorialBanner.classList.add('hidden');
+      this.renderLobbyUI();
+      this.setPhase('title');
     });
 
     document.getElementById('btn-resume')!.addEventListener('click', () => {
@@ -676,7 +843,15 @@ export class GameEngine {
     });
 
     document.getElementById('btn-restart-pause')!.addEventListener('click', () => {
-      void this.startNewNight(true);
+      void this.startNewNight(true, this.isTutorial);
+    });
+
+    document.getElementById('btn-pause-lobby')!.addEventListener('click', () => {
+      this.isTutorial = false;
+      this.world.monkGuide.visible = false;
+      this.elTutorialBanner.classList.add('hidden');
+      this.renderLobbyUI();
+      this.setPhase('title');
     });
 
     document.getElementById('btn-hud-journal')!.addEventListener('click', () => {
@@ -709,10 +884,13 @@ export class GameEngine {
     });
 
     document.getElementById('btn-play-again')!.addEventListener('click', () => {
-      void this.startNewNight(true);
+      void this.startNewNight(true, false);
     });
 
     document.getElementById('btn-back-lobby')!.addEventListener('click', () => {
+      this.isTutorial = false;
+      this.world.monkGuide.visible = false;
+      this.elTutorialBanner.classList.add('hidden');
       this.renderLobbyUI();
       this.setPhase('title');
     });
@@ -1103,6 +1281,10 @@ export class GameEngine {
       }
 
       if (e.code === 'Escape') {
+        if (!this.elGuideModal.classList.contains('hidden')) {
+          this.elGuideModal.classList.add('hidden');
+          return;
+        }
         if (!this.elSettings.classList.contains('hidden')) {
           this.elSettings.classList.add('hidden');
           return;
@@ -1162,12 +1344,14 @@ export class GameEngine {
         this.tools.lanternLit = !this.tools.lanternLit;
         this.audio.playRitualChime();
         this.showToast(this.tools.lanternLit ? 'จุดไฟตะเกียงน้ำมันแล้ว' : 'ดับไฟตะเกียง (ระวังความมืด!)', false);
+        this.advanceTutorialStep(2);
         break;
       }
       case 'incense': {
         if (this.tools.placeIncense(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('ปักธูป 3 ดอกลงพื้นแล้ว — สังเกตควันและปลายธูปให้ดี', false);
+          if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('ธูปหมดแล้ว!', false);
         }
@@ -1177,6 +1361,7 @@ export class GameEngine {
         if (this.tools.placeHolyWater(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('วางขันน้ำมนต์แล้ว — คอยดูว่าน้ำเดือดหรือเปลี่ยนสีหรือไม่', false);
+          if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('ไม่มีขันน้ำมนต์เหลือแล้ว!', false);
         }
@@ -1186,6 +1371,7 @@ export class GameEngine {
         if (this.tools.placePowder(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('โรยแป้งฝุ่นและข้าวสารเสกไว้บนพื้นแล้ว', false);
+          if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('แป้งและข้าวสารเสกหมดแล้ว!', false);
         }
@@ -1232,6 +1418,10 @@ export class GameEngine {
         door.isOpen = !door.isOpen;
         this.audio.play(Math.random() < 0.5 ? 'lone_door' : 'door_creak', 0.72);
       }
+    } else if (this.currentInteractTarget.type === 'monk_guide') {
+      const def = TUTORIAL_STEPS[this.tutorialStep];
+      this.audio.playRitualChime();
+      this.showToast(`หลวงตา: ${def.dialogue}`, false);
     } else if (this.currentInteractTarget.type === 'friend' && this.currentInteractTarget.id) {
       const friend = this.world.friends.find((f) => f.id === this.currentInteractTarget?.id);
       if (friend) {
@@ -1261,6 +1451,7 @@ export class GameEngine {
       } else {
         this.showToast('ธูปเทียนหน้าศาลมอดลงแล้ว — พักยืนรอที่ลานศาลเพื่อให้ขวัญค่อยๆ ฟื้นแทน', false);
       }
+      this.advanceTutorialStep(0);
     } else if (this.currentInteractTarget.type === 'ouija') {
       if (this.ouijaBroken) {
         this.showToast('ถ้วยแก้วแตกเป็นเสี่ยงๆ แล้ว... ใช้งานกระดานผีถ้วยแก้วไม่ได้อีก', true);
@@ -1309,9 +1500,10 @@ export class GameEngine {
       }
       this.buddhaPrayed = true;
       const highWrath =
-        this.state.ghostId === 'phi_tai_hong' ||
-        this.state.ghostId === 'phi_pop' ||
-        (this.profileMgr.profile.difficulty === 'nightmare' && Math.random() < 0.5);
+        !this.isTutorial &&
+        (this.state.ghostId === 'phi_tai_hong' ||
+          this.state.ghostId === 'phi_pop' ||
+          (this.profileMgr.profile.difficulty === 'nightmare' && Math.random() < 0.5));
       if (highWrath) {
         this.altarCandlesSnuffed = true;
         if (this.world.altarUnderLight) this.world.altarUnderLight.intensity = 0;
@@ -1379,6 +1571,7 @@ export class GameEngine {
       this.showToast('คุณแอบเข้าไปซ่อนในตู้เสื้อผ้าโบราณแล้ว — กลั้นหายใจไว้!', false);
     }
     this.addLog(`เข้าไปหลบใน${wardrobe.label}`);
+    this.advanceTutorialStep(5);
   }
 
   private exitWardrobe(): void {
@@ -1555,7 +1748,14 @@ export class GameEngine {
     const isCorrect = outcome === 'submitted' && guessedGhost?.id === actualGhost.id;
     const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
     const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
-    const { newlyDiscovered } = this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
+    const wasTutorial = this.isTutorial;
+    this.isTutorial = false;
+    this.world.monkGuide.visible = false;
+    this.elTutorialBanner.classList.add('hidden');
+
+    const { newlyDiscovered } = wasTutorial
+      ? { newlyDiscovered: false }
+      : this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
     this.renderLobbyUI();
 
     const badge = document.getElementById('result-badge')!;
@@ -1563,7 +1763,15 @@ export class GameEngine {
     const summary = document.getElementById('result-summary')!;
     const details = document.getElementById('result-details')!;
 
-    if (outcome === 'fainted') {
+    if (wasTutorial) {
+      badge.textContent = '🕯️ คืนฝึกทำพิธีกับหลวงตา (ไม่นับรวมในสถิติจริง)';
+      title.innerHTML = isCorrect
+        ? 'สำเร็จพิธีฝึกหัดกับหลวงตา!'
+        : `จบคืนฝึกหัด — ผีจำลองคืนนี้คือ <span style="white-space:nowrap">"${actualGhost.name}"</span>`;
+      summary.textContent = isCorrect
+        ? 'หลวงตาพยักหน้ายิ้มด้วยความเมตตา: “เก่งมากโยม เอ็งเรียนรู้วิธีใช้ของขลัง จับหลักฐาน และซ่อนตัวครบถ้วนแล้ว พร้อมออกล่าท้าผีจริงได้ทุกเมื่อ!”'
+        : 'หลวงตา: “ไม่เป็นไรนะโยม คืนนี้เป็นการฝึกซ้อม เอ็งคุ้นมือกับของขลังและแผนผังเรือนแล้ว ลองออกล่าท้าผีคืนจริงได้เลย!”';
+    } else if (outcome === 'fainted') {
       badge.textContent = `ภารกิจล้มเหลว • ${diff.name} (${diff.badge})`;
       title.innerHTML = `${this.profileMgr.profile.playerName} สติแตกจนสลบไปในเรือนร้าง!`;
       summary.textContent = `ความหวาดกลัวถาโถมจนขวัญหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวออกมา (วิญญาณในบ้านคือ "${actualGhost.name}")`;
@@ -1714,7 +1922,7 @@ export class GameEngine {
 
       if (!this.enteredHouseOnce && !room.safe && room.id !== 'porch') {
         this.enteredHouseOnce = true;
-        if (!this.prayedBeforeEntering) {
+        if (!this.prayedBeforeEntering && !this.isTutorial) {
           this.disrespectedShrine = true;
           this.audio.play('presence', 0.75);
           this.showToast(
@@ -1723,6 +1931,16 @@ export class GameEngine {
           );
           this.addLog('เข้าเรือนโดยไม่ไหว้ขอขมาเจ้าที่ (ผีดุขึ้น)');
         }
+      }
+      if (this.isTutorial && room.id === 'hall') {
+        this.advanceTutorialStep(1);
+      }
+    }
+
+    if (this.isTutorial && this.tutorialStep === 4 && (isUsingMirror || this.isBetweenLegs)) {
+      this.tutorialMirrorTimer += dt;
+      if (this.tutorialMirrorTimer >= 1.5) {
+        this.advanceTutorialStep(4);
       }
     }
 
@@ -1743,7 +1961,8 @@ export class GameEngine {
       if (this.blessingTimer > 0) drain *= 0.72;
       if (this.disrespectedShrine) drain *= 1.25;
       drain *= diff.sanityDrainMult * loadout.sanityDrainMult;
-      this.sanity = Math.max(0, this.sanity - drain * dt);
+      const minSanity = this.isTutorial ? 48 : 0;
+      this.sanity = Math.max(minSanity, this.sanity - drain * dt);
     }
 
     // Low sanity panic (<= 25%) & 0% Mental Breakdown Fainting!
@@ -1838,7 +2057,8 @@ export class GameEngine {
         | 'ghost_jar'
         | 'wardrobe'
         | 'buddha_altar'
-        | 'pickup_tool';
+        | 'pickup_tool'
+        | 'monk_guide';
       id?: string;
       toolType?: 'incense' | 'holy_water' | 'yant';
       toolIndex?: number;
@@ -1887,6 +2107,9 @@ export class GameEngine {
       this.world.radioGroup,
       this.world.ouijaCup,
     ];
+    if (this.isTutorial && this.world.monkGuide.visible) {
+      interactables.push(this.world.monkGuide);
+    }
 
     // Check proximity to camp submit table
     const distTable = Math.hypot(
@@ -2031,6 +2254,13 @@ export class GameEngine {
           });
           return;
         }
+      } else if (ud.interactType === 'monk_guide') {
+        this.setInteractTarget({
+          type: 'monk_guide',
+          prompt: this.isTouchDevice ? 'ฟังคำแนะนำจากหลวงตา' : '[E] ฟังคำแนะนำจากหลวงตา',
+          shortLabel: 'คุยหลวงตา',
+        });
+        return;
       } else if (ud.interactType === 'ouija') {
         this.setInteractTarget({
           type: 'ouija',
@@ -2055,6 +2285,36 @@ export class GameEngine {
     }
 
     this.setInteractTarget(null);
+  }
+
+  private updateMonkGuide(dt: number, time: number): void {
+    if (!this.isTutorial || !this.world?.monkGuide.visible) return;
+    const monk = this.world.monkGuide;
+    const dx = this.monkTargetPos.x - monk.position.x;
+    const dz = this.monkTargetPos.z - monk.position.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist > 0.12) {
+      const step = Math.min(dist, dt * 2.45);
+      monk.position.x += (dx / dist) * step;
+      monk.position.z += (dz / dist) * step;
+      monk.position.y = this.monkTargetPos.y + Math.abs(Math.sin(time * 7.2)) * 0.055;
+      monk.rotation.y = Math.atan2(dx, dz);
+    } else {
+      monk.position.y = this.monkTargetPos.y;
+      // Gently turn toward the player when waiting at the ritual station
+      const toPlayerAngle = Math.atan2(
+        this.playerPos.x - monk.position.x,
+        this.playerPos.z - monk.position.z
+      );
+      let diff = ((toPlayerAngle - monk.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      monk.rotation.y += diff * Math.min(1, dt * 4.5);
+    }
+
+    // Soft pulsing lantern warmth & golden floor beacon
+    this.world.monkLight.intensity = 2.2 + Math.sin(time * 7.5) * 0.18;
+    const pulse = 1.0 + Math.sin(time * 3.2) * 0.14;
+    this.world.monkBeacon.scale.set(pulse, pulse, 1);
   }
 
   private startJumpscare(): void {
@@ -2242,6 +2502,7 @@ export class GameEngine {
       this.state.elapsedSeconds += dt;
       const isMoving = this.updatePlayer(dt, time);
       this.updateDoors(dt);
+      this.updateMonkGuide(dt, time);
       this.updateInteractRaycast();
 
       // Eerie rattling on Thai Ghost Jar (หม้อแม่นาค) when ghost is angry or nearby
