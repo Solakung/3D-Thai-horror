@@ -216,6 +216,10 @@ export class GameEngine {
   private elShopCharms = document.getElementById('tamnak-charms-grid')!;
   private elTamnakHubBar = document.getElementById('tamnak-hub-bar')!;
   private elHubCoinsPill = document.getElementById('hub-coins-pill')!;
+  private elBootLoader = document.getElementById('boot-loader')!;
+  private elBootLoadingStatus = document.getElementById('boot-loading-status')!;
+  private elHudHubCoins = document.getElementById('hud-hub-coins')!;
+  private elBtnHudHubMenu = document.getElementById('btn-hud-hub-menu')!;
   private elEnterTamnakBtn = document.getElementById('btn-enter-tamnak') as HTMLButtonElement;
   private elUseElixirBtn = document.getElementById('btn-use-elixir') as HTMLButtonElement;
   private elElixirCount = document.getElementById('elixir-count')!;
@@ -369,19 +373,36 @@ export class GameEngine {
     this.elStartBtn.disabled = true;
     this.elStartTutorialBtn.disabled = true;
     this.elEnterTamnakBtn.disabled = true;
-    this.world = await this.worldBuilder.build(this.scene, (msg) => {
+    const setLoadMsg = (msg: string) => {
       this.elLoading.textContent = msg;
-    });
+      this.elBootLoadingStatus.textContent = msg;
+    };
+    this.world = await this.worldBuilder.build(this.scene, setLoadMsg);
     this.applySettings();
-    this.elLoading.textContent = 'กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...';
+    setLoadMsg('กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...');
     await this.tools.loadRealLanternModel();
     await this.startNewNight(false, false);
 
     this.assetsReady = true;
-    this.elLoading.textContent = 'ตำหนักพ่อครูและเรือนร้างพร้อมแล้ว — เข้าตำหนักเพื่อเตรียมของขลัง หรือออกล่าทันที!';
+    setLoadMsg('ตำหนักพ่อครูและเรือนร้างพร้อมแล้ว');
     this.elStartBtn.disabled = false;
     this.elStartTutorialBtn.disabled = false;
     this.elEnterTamnakBtn.disabled = false;
+
+    // Unlock WebAudio seamlessly on first tap/click/key after auto-entering 3D Tamnak
+    const unlockAudioOnce = () => {
+      void this.audio.init().then(() => this.applySettings());
+      window.removeEventListener('pointerdown', unlockAudioOnce);
+      window.removeEventListener('keydown', unlockAudioOnce);
+      window.removeEventListener('touchstart', unlockAudioOnce);
+    };
+    window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+    window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+    window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
+
+    // Launch directly into the 3D Tamnak Pho Khru safe-house!
+    await this.enterTamnakHub(true);
+    this.elBootLoader.classList.add('hidden');
 
     this.animate();
   }
@@ -394,12 +415,14 @@ export class GameEngine {
     this.elOilBadge.classList.toggle('hidden', !showInPlay || !this.tools.blessedOilActive);
   }
 
-  public async enterTamnakHub(): Promise<void> {
+  public async enterTamnakHub(autoBoot = false): Promise<void> {
     if (!this.assetsReady) return;
     this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
     this.renderLobbyUI();
-    await this.audio.init();
-    this.applySettings();
+    if (!autoBoot) {
+      await this.audio.init();
+      this.applySettings();
+    }
 
     this.isTutorial = false;
     this.hubModalOpen = false;
@@ -420,10 +443,13 @@ export class GameEngine {
     this.elObjective.textContent =
       'เดินสำรวจตำหนัก • โต๊ะขันครูกลางห้อง: เช่าบูชา • บอร์ดซ้าย: ปรับคืน • ประตูหลัง: ออกล่า';
     this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
+    this.elHudHubCoins.textContent = `🐚 ${this.profileMgr.profile.meritCoins}`;
     this.setInteractTarget(null);
     this.setPhase('hub');
-    this.lockPointer();
-    this.audio.playRitualChime();
+    if (!autoBoot) {
+      this.lockPointer();
+      this.audio.playRitualChime();
+    }
     this.showToast('ยินดีต้อนรับสู่ตำหนักพ่อครู — เดินไปที่โต๊ะขันครูกลางห้องเพื่อเช่าบูชาของขลังได้เลย!', false);
   }
 
@@ -628,6 +654,8 @@ export class GameEngine {
 
     // Toggle Hub-specific vs Investigation-specific HUD elements
     this.elTamnakHubBar.classList.toggle('hidden', !inHub);
+    this.elHudHubCoins.classList.toggle('hidden', !inHub);
+    this.elBtnHudHubMenu.classList.toggle('hidden', !inHub);
     this.elHotbar.classList.toggle('hidden', !inPlay);
     this.elSanityBox.classList.toggle('hidden', !inPlay);
     this.elClock.classList.toggle('hidden', !inPlay);
@@ -885,12 +913,14 @@ export class GameEngine {
       await this.startNewNight(true, false);
     });
 
-    document.getElementById('btn-hub-to-menu')!.addEventListener('click', (e) => {
+    const openHubMenu = (e: Event) => {
       e.stopPropagation();
       this.hubModalOpen = false;
       this.renderLobbyUI();
       this.setPhase('title');
-    });
+    };
+    document.getElementById('btn-hub-to-menu')!.addEventListener('click', openHubMenu);
+    this.elBtnHudHubMenu.addEventListener('click', openHubMenu);
 
     this.elUseElixirBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1109,6 +1139,7 @@ export class GameEngine {
     if (this.state.phase === 'hub') {
       this.hubModalOpen = false;
       this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
+      this.elHudHubCoins.textContent = `🐚 ${this.profileMgr.profile.meritCoins}`;
       if (relockIfHub) this.lockPointer();
     }
   }
@@ -1117,6 +1148,7 @@ export class GameEngine {
     const p = this.profileMgr.profile;
     this.elShopCoinsPill.textContent = `🐚 ${p.meritCoins} เบี้ยแก้`;
     this.elHubCoinsPill.textContent = `🐚 ${p.meritCoins} เบี้ยแก้`;
+    this.elHudHubCoins.textContent = `🐚 ${p.meritCoins}`;
 
     this.elShopConsumables.innerHTML = '';
     for (const item of TAMNAK_CONSUMABLES) {

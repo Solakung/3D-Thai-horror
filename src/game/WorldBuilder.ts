@@ -616,7 +616,7 @@ export class WorldBuilder {
     let altarUnderLight: THREE.PointLight | null = null;
     if (buddhaWoodModel) {
       buddhaWoodModel.position.set(-6.5, 1.53, -8.62);
-      buddhaWoodModel.rotation.y = Math.PI; // Face +Z toward Shrine Room doorway
+      buddhaWoodModel.rotation.y = 0; // Face +Z toward Shrine Room doorway
       buddhaWoodModel.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (mesh.isMesh && mesh.material) {
@@ -1148,7 +1148,7 @@ export class WorldBuilder {
     if (models.buddhaWoodModel) {
       const bClone = models.buddhaWoodModel.clone();
       bClone.position.set(-1.12, 1.03, -3.82);
-      bClone.rotation.y = Math.PI;
+      bClone.rotation.y = 0;
       bClone.scale.multiplyScalar(0.82);
       tamnakGroup.add(bClone);
     }
@@ -1254,33 +1254,158 @@ export class WorldBuilder {
       tamnakGroup.add(tm);
     }
 
-    // --- STATION 2 (WEST WALL): บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด / Co-op 4 คน) ---
+    // --- STATION 2 (WEST WALL): บอร์ดคดีอาถรรพ์พร้อมภาพถ่ายและแฟ้มสืบสวนครบชุด ---
     const boardGroup = new THREE.Group();
     boardGroup.position.set(-4.84, 1.75, 0.2);
     boardGroup.rotation.y = Math.PI / 2;
-    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.45, 0.08), darkBeamMat);
+    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(2.42, 1.5, 0.08), darkBeamMat);
     const boardCork = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.18, 1.28),
+      new THREE.PlaneGeometry(2.26, 1.34),
       new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.95 })
     );
     boardCork.position.z = 0.045;
-    const coverTex = this.texLoader.load('assets/textures/lobby_cover.jpg');
-    coverTex.colorSpace = THREE.SRGBColorSpace;
+
+    const loadBoardTex = (path: string): THREE.Texture => {
+      const t = this.texLoader.load(path);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+
+    // Main haunted house photograph (top-left)
     const photoHouse = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.58),
-      new THREE.MeshStandardMaterial({ map: coverTex, roughness: 0.7 })
+      new THREE.PlaneGeometry(0.92, 0.56),
+      new THREE.MeshStandardMaterial({ map: loadBoardTex('assets/textures/lobby_cover.jpg'), roughness: 0.7 })
     );
-    photoHouse.position.set(-0.48, 0.14, 0.052);
-    photoHouse.rotation.z = 0.04;
+    photoHouse.position.set(-0.56, 0.28, 0.052);
+    photoHouse.rotation.z = 0.03;
 
+    // Pinned old resident portraits & evidence sketch (bottom-left)
+    const photoGrandma = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.44),
+      new THREE.MeshStandardMaterial({ map: loadBoardTex('assets/textures/portrait_grandma.jpg'), roughness: 0.72 })
+    );
+    photoGrandma.position.set(-0.79, -0.32, 0.054);
+    photoGrandma.rotation.z = -0.06;
+
+    const photoPatriarch = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.44),
+      new THREE.MeshStandardMaterial({ map: loadBoardTex('assets/textures/portrait_patriarch.jpg'), roughness: 0.72 })
+    );
+    photoPatriarch.position.set(-0.34, -0.34, 0.054);
+    photoPatriarch.rotation.z = 0.05;
+
+    // Illustrated evidence reference photo (center-top)
+    const photoEvidence = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.46, 0.34),
+      new THREE.MeshStandardMaterial({ map: loadBoardTex('assets/textures/guide_evidence.jpg'), roughness: 0.72 })
+    );
+    photoEvidence.position.set(0.14, 0.37, 0.054);
+    photoEvidence.rotation.z = -0.04;
+
+    // Detailed handwritten Thai Case File parchment note (right side — replaces blank square!)
+    const caseNoteCanvas = document.createElement('canvas');
+    caseNoteCanvas.width = 512;
+    caseNoteCanvas.height = 600;
+    const cctx = caseNoteCanvas.getContext('2d')!;
+    cctx.fillStyle = '#e4d3ae';
+    cctx.fillRect(0, 0, 512, 600);
+    // Aged paper border & subtle coffee stains
+    const stain = cctx.createRadialGradient(420, 510, 10, 420, 510, 120);
+    stain.addColorStop(0, 'rgba(115, 76, 38, 0.22)');
+    stain.addColorStop(1, 'rgba(115, 76, 38, 0)');
+    cctx.fillStyle = stain;
+    cctx.fillRect(0, 0, 512, 600);
+    cctx.strokeStyle = '#7c5c36';
+    cctx.lineWidth = 6;
+    cctx.strokeRect(16, 16, 480, 568);
+    // Ruled notebook lines
+    cctx.strokeStyle = 'rgba(110, 84, 52, 0.22)';
+    cctx.lineWidth = 2;
+    for (let ly = 110; ly < 560; ly += 36) {
+      cctx.beginPath();
+      cctx.moveTo(36, ly);
+      cctx.lineTo(476, ly);
+      cctx.stroke();
+    }
+    // Red case header & Thai investigation checklist
+    cctx.fillStyle = '#8b1c12';
+    cctx.font = 'bold 34px serif';
+    cctx.fillText('แฟ้มคดี: เรือนไม้ร้าง', 42, 68);
+    cctx.fillStyle = '#3b2416';
+    cctx.font = 'bold 24px sans-serif';
+    cctx.fillText('พิกัด: บ้านไม้ท้ายสวนกล้วย', 42, 104);
+    cctx.font = '22px sans-serif';
+    const noteLines = [
+      '• ไหว้ศาลพระภูมิก่อนก้าวเข้าเรือน',
+      '• วางธูป 3 ดอก / ขันน้ำมนต์ / แป้ง',
+      '• สังเกตไฟตะเกียงเปลี่ยนสีเขียว',
+      '• ส่องกระจกหรือก้มลอดหว่างขา',
+      '• หมาหอน = รีบดับตะเกียงซ่อนตู้!',
+    ];
+    noteLines.forEach((line, idx) => {
+      cctx.fillText(line, 42, 148 + idx * 36);
+    });
+    // Hand-drawn miniature floorplan box at bottom of note
+    cctx.strokeStyle = '#4a2e1a';
+    cctx.lineWidth = 3;
+    cctx.strokeRect(52, 344, 408, 175);
+    cctx.strokeRect(52, 344, 195, 86);
+    cctx.strokeRect(247, 344, 213, 86);
+    cctx.strokeRect(168, 430, 175, 89);
+    cctx.fillStyle = '#4a2e1a';
+    cctx.font = 'bold 20px sans-serif';
+    cctx.fillText('ห้องพระ', 112, 394);
+    cctx.fillText('ห้องนอนยาย', 298, 394);
+    cctx.fillText('ครัว', 88, 480);
+    cctx.fillText('โถงกลาง', 216, 480);
+    cctx.fillText('เก็บของ', 366, 480);
+    // Red danger stamp
+    cctx.save();
+    cctx.translate(345, 545);
+    cctx.rotate(-0.14);
+    cctx.strokeStyle = '#a81c14';
+    cctx.lineWidth = 5;
+    cctx.strokeRect(-110, -24, 220, 44);
+    cctx.fillStyle = '#a81c14';
+    cctx.font = 'bold 24px serif';
+    cctx.fillText('อาถรรพ์ระดับสูง!', -95, 7);
+    cctx.restore();
+
+    const caseNoteTex = new THREE.CanvasTexture(caseNoteCanvas);
+    caseNoteTex.colorSpace = THREE.SRGBColorSpace;
     const notePaper = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.68, 0.78),
-      new THREE.MeshStandardMaterial({ color: 0xe3d3b1, roughness: 0.9 })
+      new THREE.PlaneGeometry(0.76, 0.88),
+      new THREE.MeshStandardMaterial({ map: caseNoteTex, roughness: 0.86 })
     );
-    notePaper.position.set(0.56, 0.04, 0.052);
-    notePaper.rotation.z = -0.03;
+    notePaper.position.set(0.64, -0.06, 0.053);
+    notePaper.rotation.z = -0.025;
 
-    boardGroup.add(boardFrame, boardCork, photoHouse, notePaper);
+    // Red thumbtacks & investigation red string linking photos to the case note
+    const pinMat = new THREE.MeshStandardMaterial({ color: 0xc9241b, roughness: 0.35, metalness: 0.25 });
+    const pinGeom = new THREE.SphereGeometry(0.022, 8, 8);
+    const pinCoords: [number, number][] = [
+      [-0.56, 0.54],
+      [-0.79, -0.11],
+      [-0.34, -0.13],
+      [0.14, 0.52],
+      [0.64, 0.36],
+    ];
+    for (const [px, py] of pinCoords) {
+      const pin = new THREE.Mesh(pinGeom, pinMat);
+      pin.position.set(px, py, 0.062);
+      boardGroup.add(pin);
+    }
+    const yarnMat = new THREE.LineBasicMaterial({ color: 0xb81d13 });
+    const yarnPts = [
+      new THREE.Vector3(-0.79, -0.11, 0.058),
+      new THREE.Vector3(-0.56, 0.54, 0.058),
+      new THREE.Vector3(0.14, 0.52, 0.058),
+      new THREE.Vector3(0.64, 0.36, 0.058),
+      new THREE.Vector3(-0.34, -0.13, 0.058),
+    ];
+    boardGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(yarnPts), yarnMat));
+
+    boardGroup.add(boardFrame, boardCork, photoHouse, photoGrandma, photoPatriarch, photoEvidence, notePaper);
     boardGroup.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_board' };
     });

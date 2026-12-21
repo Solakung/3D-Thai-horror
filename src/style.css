@@ -2333,6 +2333,60 @@ body.is-touch .hud-controls-tip {
   transform: translateY(-1px);
 }
 
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 38%, rgba(44, 24, 12, 0.96), rgba(9, 6, 4, 0.99));
+  transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+
+.boot-loader.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boot-loader-inner {
+  text-align: center;
+  padding: 28px 24px;
+  max-width: 440px;
+}
+
+.boot-spinner {
+  width: 34px;
+  height: 34px;
+  margin: 18px auto 14px;
+  border-radius: 50%;
+  border: 3px solid rgba(235, 178, 86, 0.22);
+  border-top-color: #f3c46b;
+  animation: bootSpin 0.9s linear infinite;
+}
+
+@keyframes bootSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hud-hub-coins {
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(217, 155, 52, 0.24);
+  border: 1px solid rgba(242, 198, 92, 0.6);
+  color: #ffe399;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+body.is-touch #tamnak-hub-bar {
+  display: none !important;
+}
+
 #tamnak-hub-bar {
   position: absolute;
   bottom: 24px;
