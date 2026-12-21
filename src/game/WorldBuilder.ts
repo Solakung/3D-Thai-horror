@@ -67,7 +67,7 @@ export class WorldBuilder {
 
     // Night atmosphere & fog
     scene.background = new THREE.Color(0x070a0f);
-    scene.fog = new THREE.FogExp2(0x080b10, 0.048);
+    scene.fog = new THREE.FogExp2(0x080b10, 0.036);
 
     // Subtle cool moonlight + faint ambient so darkness feels dread-inducing yet readable
     const hemi = new THREE.HemisphereLight(0x3f5873, 0x1a130e, 0.68);
@@ -1076,23 +1076,23 @@ export class WorldBuilder {
     }
 
     // Warm, cozy candlelit Tamnak lighting (inviting safe-house contrast to haunted house!)
-    const mainWarm = new THREE.PointLight(0xffb45c, 2.5, 16, 1.3);
+    const mainWarm = new THREE.PointLight(0xffbd6b, 5.2, 18, 1.2);
     mainWarm.position.set(0, 3.1, 0.4);
     tamnakGroup.add(mainWarm);
 
-    const altarGlow = new THREE.PointLight(0xff8c2b, 2.8, 9, 1.4);
+    const altarGlow = new THREE.PointLight(0xff9a3c, 5.8, 11, 1.2);
     altarGlow.position.set(0, 2.15, -2.85);
     tamnakGroup.add(altarGlow);
 
-    const boardLamp = new THREE.PointLight(0xffcf82, 1.8, 7, 1.5);
+    const boardLamp = new THREE.PointLight(0xffd28a, 3.4, 8, 1.25);
     boardLamp.position.set(-3.9, 2.45, 0.2);
     tamnakGroup.add(boardLamp);
 
-    const eastLamp = new THREE.PointLight(0xffbe6e, 1.6, 7, 1.5);
+    const eastLamp = new THREE.PointLight(0xffc478, 3.2, 8, 1.25);
     eastLamp.position.set(3.5, 2.35, -0.3);
     tamnakGroup.add(eastLamp);
 
-    const doorLamp = new THREE.PointLight(0xffb662, 1.7, 7, 1.5);
+    const doorLamp = new THREE.PointLight(0xffbe6b, 3.2, 8, 1.25);
     doorLamp.position.set(0, 2.65, 3.6);
     tamnakGroup.add(doorLamp);
 

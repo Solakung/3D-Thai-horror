@@ -151,7 +151,7 @@ export const GHOSTS: GhostDefinition[] = [
 export const ROOMS: RoomBounds[] = [
   {
     id: 'yard',
-    name: 'ลานหน้าบ้าน & ศาลพระภูมิ (เขตปลอดภัย)',
+    name: 'ลานหน้าบ้าน & ศาลพระภูมิ',
     safe: true,
     minX: -24,
     maxX: 24,
@@ -184,7 +184,7 @@ export const ROOMS: RoomBounds[] = [
   },
   {
     id: 'kitchen',
-    name: 'ห้องครัวโบราณ (ฝั่งตะวันตก)',
+    name: 'ห้องครัวโบราณ',
     safe: false,
     minX: -10,
     maxX: -4.2,
@@ -195,7 +195,7 @@ export const ROOMS: RoomBounds[] = [
   },
   {
     id: 'storage',
-    name: 'ห้องเก็บของเก่า (ฝั่งตะวันออก)',
+    name: 'ห้องเก็บของเก่า',
     safe: false,
     minX: 4.2,
     maxX: 10,
@@ -206,7 +206,7 @@ export const ROOMS: RoomBounds[] = [
   },
   {
     id: 'shrine',
-    name: 'ห้องพระเก่า (ทิศเหนือ-ซ้าย)',
+    name: 'ห้องพระเก่า',
     safe: false,
     minX: -10,
     maxX: -0.2,
@@ -217,7 +217,7 @@ export const ROOMS: RoomBounds[] = [
   },
   {
     id: 'bedroom',
-    name: 'ห้องนอนยาย (ทิศเหนือ-ขวา)',
+    name: 'ห้องนอนยาย',
     safe: false,
     minX: -0.2,
     maxX: 10,

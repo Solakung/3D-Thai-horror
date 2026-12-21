@@ -60,7 +60,7 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
   },
   {
     dialogue:
-      '“ดีแล้วโยม... หลวงพี่สัมผัสได้ถึงจิตอาฆาตแถวห้องโถงนี้ ลองนำธูป 3 ดอก [2] ปักลงพื้นแล้วคอยสังเกตควันธูปดูสิ ว่ามันลอยผิดธรรมชาติหรือไม่ (หากวางผิดห้องกด [E] เก็บย้ายได้นะ)”',
+      '“ดีแล้วโยม... หลวงพี่สัมผัสได้ถึงจิตอาฆาตแถวห้องโถงนี้ ลองนำธูป 3 ดอก [2] ปักลงพื้นแล้วคอยสังเกตควันธูปดูสิ ว่ามันลอยผิดธรรมชาติหรือไม่ หากวางผิดห้องก็กด [E] เก็บย้ายได้นะ”',
     taskDesktop: 'กด [2] เลือกธูป 3 ดอก แล้วคลิกซ้ายหรือกด [F] ปักลงพื้นห้องโถง',
     taskTouch: 'แตะช่อง "ธูป 3 ดอก" แล้วแตะปุ่ม "ปักธูป" กลางห้องโถง',
     monkPos: [-1.9, 0.08, -1.2],
@@ -68,20 +68,20 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
   {
     dialogue:
       '“เห็นควันธูปม้วนผิดธรรมดาไหมโยม? นั่นแหละลางสังเกตอย่างแรก... ทีนี้ค่อยๆ ยกกระจกโบราณส่องดู หรือลองก้มมองลอดหว่างขา [C] ตั้งสติไว้ ทำตามหลวงพี่บอกแล้วจะไม่เป็นไร”',
-    taskDesktop: 'กดคลิกขวาค้าง (ส่องกระจก) หรือกด [C] ก้มมองลอดหว่างขา ค้างไว้สักครู่',
+    taskDesktop: 'กดคลิกขวาค้างเพื่อส่องกระจก หรือกด [C] ก้มมองลอดหว่างขา ค้างไว้สักครู่',
     taskTouch: 'แตะปุ่ม "ส่องกระจก" หรือ "ลอดหว่างขา" กลางห้องโถง',
     monkPos: [1.9, 0.08, -1.1],
   },
   {
     dialogue:
       '“เห็นดวงไฟวิญญาณแล้วใช่ไหมโยม... ทีนี้ตามหลวงพี่มาดูตู้เสื้อผ้าเก่าในห้องเก็บของด้านขวา ลองเข้าไปซ่อนตัวดูสักครั้ง เผื่อคืนไหนผีออกล่าจริงจะได้รู้ทางหนีทีไล่”',
-    taskDesktop: 'เดินเข้าห้องเก็บของ (ด้านขวา) แล้วกด [E] เข้าหลบในตู้เสื้อผ้าโบราณ',
+    taskDesktop: 'เดินเข้าห้องเก็บของด้านขวา แล้วกด [E] เข้าหลบในตู้เสื้อผ้าโบราณ',
     taskTouch: 'เดินเข้าห้องเก็บของ แล้วแตะ "หลบในตู้" หน้าตู้เสื้อผ้าโบราณ',
     monkPos: [4.8, 0.08, 0.85],
   },
   {
     dialogue:
-      '“ทำตามหลวงพี่ได้ดีมากเลยโยม... ครบกระบวนพิธีตรวจเรือนแล้ว ลองเปิดสมุดบันทึกดูแผนผังบ้าน ติ๊กหลักฐานของ “ผีนางตานี” (ควันธูปม้วน + เงาผ่านกระจก + ไฟตะเกียงเขียว) แล้วส่งคำตอบเพื่อปิดพิธีเถอะ”',
+      '“ทำตามหลวงพี่ได้ดีมากเลยโยม... ครบกระบวนพิธีตรวจเรือนแล้ว ลองเปิดสมุดบันทึกดูแผนผังบ้าน ติ๊กหลักฐานของ “ผีนางตานี” ทั้งควันธูปม้วน เงาผ่านกระจก และไฟตะเกียงเขียว แล้วส่งคำตอบเพื่อปิดพิธีเถอะ”',
     taskDesktop: 'กด [J] เปิดสมุดบันทึก ติ๊กหลักฐาน แล้วเลือก “ผีนางตานี” กดส่งคำตอบ',
     taskTouch: 'แตะปุ่ม "สมุด [J]" มุมขวาบน เลือก “ผีนางตานี” แล้วกดส่งคำตอบ',
     monkPos: [1.6, 0.08, 2.0],
@@ -284,7 +284,7 @@ export class GameEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.isTouchDevice ? 1.35 : 1.75));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -413,11 +413,12 @@ export class GameEngine {
     this.tools.handGroup.visible = false;
     this.tools.leftHandGroup.visible = false;
     this.tools.lanternLight.intensity = 0;
+    this.tools.lanternForwardLight.intensity = 0;
 
-    this.elRoomName.textContent = '🏛️ ตำหนักพ่อครู (เขตปลอดภัย)';
+    this.elRoomName.textContent = '🏛️ ตำหนักพ่อครู';
     this.elRoomDot.classList.remove('danger');
     this.elObjective.textContent =
-      'เดินสำรวจตำหนัก: โต๊ะขันครูกลางห้อง (เช่าบูชา) • บอร์ดซ้าย (ปรับคืน) • ประตูหลัง (ออกล่า!)';
+      'เดินสำรวจตำหนัก • โต๊ะขันครูกลางห้อง: เช่าบูชา • บอร์ดซ้าย: ปรับคืน • ประตูหลัง: ออกล่า';
     this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
     this.setInteractTarget(null);
     this.setPhase('hub');
@@ -580,7 +581,7 @@ export class GameEngine {
 
     this.elHuntOverlay.classList.remove('active');
     this.elMirrorOverlay.classList.remove('active');
-    this.elRoomName.textContent = 'ลานหน้าบ้าน (เขตปลอดภัย)';
+    this.elRoomName.textContent = 'ลานหน้าบ้าน';
     this.elRoomDot.classList.remove('danger');
     this.updateHotbarUI();
     this.renderJournalUI();
@@ -2089,7 +2090,7 @@ export class GameEngine {
       ? {
           newlyDiscovered: false,
           earnedCoins: this.profileMgr.grantTutorialReward(),
-          rewardNote: 'เบี้ยแก้ต้อนรับจากหลวงพี่ (ครั้งเดียว)',
+          rewardNote: 'เบี้ยแก้ต้อนรับจากหลวงพี่',
         }
       : this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
     const { newlyDiscovered, earnedCoins, rewardNote } = rewardResult;
@@ -2101,7 +2102,7 @@ export class GameEngine {
     const details = document.getElementById('result-details')!;
 
     if (wasTutorial) {
-      badge.textContent = '🕯️ คืนฝึกทำพิธีกับหลวงพี่ (ไม่นับรวมในสถิติจริง)';
+      badge.textContent = '🕯️ คืนฝึกทำพิธีกับหลวงพี่';
       title.innerHTML = isCorrect
         ? 'สำเร็จพิธีฝึกหัดกับหลวงพี่!'
         : `จบคืนฝึกหัด — ผีจำลองคืนนี้คือ <span style="white-space:nowrap">"${actualGhost.name}"</span>`;
@@ -2109,21 +2110,21 @@ export class GameEngine {
         ? 'หลวงพี่พยักหน้ายิ้มด้วยความเมตตา: “เก่งมากโยม ตอนนี้เรียนรู้วิธีใช้ของขลัง จับหลักฐาน และซ่อนตัวครบถ้วนแล้ว พร้อมออกล่าท้าผีจริงได้ทุกเมื่อ!”'
         : 'หลวงพี่: “ไม่เป็นไรนะโยม คืนนี้เป็นการฝึกซ้อม ตอนนี้คุ้นมือกับของขลังและแผนผังเรือนแล้ว ลองออกล่าท้าผีคืนจริงได้เลย!”';
     } else if (outcome === 'fainted') {
-      badge.textContent = `ภารกิจล้มเหลว • ${diff.name} (${diff.badge})`;
+      badge.textContent = `ภารกิจล้มเหลว • ${diff.name}`;
       title.innerHTML = `${this.profileMgr.profile.playerName} สติแตกจนสลบไปในเรือนร้าง!`;
-      summary.textContent = `ความหวาดกลัวถาโถมจนขวัญหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวออกมา (วิญญาณในบ้านคือ "${actualGhost.name}")`;
+      summary.textContent = `ความหวาดกลัวถาโถมจนขวัญหมดเกลี้ยง... เพื่อนๆ หน้าศาลต้องเสี่ยงชีวิตวิ่งฝ่าความมืดเข้าไปหามตัวออกมา โดยวิญญาณในบ้านคือ "${actualGhost.name}"`;
     } else if (outcome === 'caught') {
-      badge.textContent = `ภารกิจล้มเหลว • ${diff.name} (${diff.badge})`;
+      badge.textContent = `ภารกิจล้มเหลว • ${diff.name}`;
       title.innerHTML = `คุณถูก <span style="white-space:nowrap">"${actualGhost.name}"</span> เล่นงาน!`;
       summary.textContent =
         'เพื่อนๆ หน้าศาลพระภูมิได้ยินเสียงกรีดร้องก่อนที่ไฟตะเกียงในบ้านจะดับมืดลงทั้งหมด...';
     } else if (isCorrect) {
-      badge.textContent = `ภารกิจสำเร็จ • ${diff.name} (${diff.badge})`;
+      badge.textContent = `ภารกิจสำเร็จ • ${diff.name}`;
       title.innerHTML = `ระบุตัวตน <span style="white-space:nowrap">"${actualGhost.name}"</span> ถูกต้อง!`;
       summary.textContent =
         `${this.profileMgr.profile.playerName} และเพื่อนๆ รีบพากันวิ่งหนีออกจากเรือนไม้ร้างได้ทันก่อนรุ่งสาง พร้อมหลักฐานอาถรรพ์ครบถ้วน!`;
     } else {
-      badge.textContent = `ระบุชนิดผีผิดพลาด • ${diff.name} (${diff.badge})`;
+      badge.textContent = `ระบุชนิดผีผิดพลาด • ${diff.name}`;
       title.innerHTML = `คำตอบยังไม่ถูก — ความจริงคือ <span style="white-space:nowrap">"${actualGhost.name}"</span>`;
       summary.textContent = `คุณทายว่าเป็น "${guessedGhost?.name ?? 'ไม่ได้เลือก'}" แต่ดวงวิญญาณที่สิงอยู่ในบ้านหลังนี้แท้จริงแล้วคือ ${actualGhost.name}`;
     }
@@ -2133,15 +2134,15 @@ export class GameEngine {
     const secs = Math.floor(this.state.elapsedSeconds % 60);
     const coinBannerHtml =
       earnedCoins > 0
-        ? `<div class="result-unlock-banner">🐚 ได้รับค่าครู +${earnedCoins} เบี้ยแก้ (${rewardNote}) • รวมในย่าม: ${this.profileMgr.profile.meritCoins} เบี้ยแก้</div>`
+        ? `<div class="result-unlock-banner">🐚 ได้รับเบี้ยแก้ +${earnedCoins} • ${rewardNote} • รวมในย่าม ${this.profileMgr.profile.meritCoins} เบี้ยแก้</div>`
         : '';
     const unlockHtml = newlyDiscovered
-      ? `<div class="result-unlock-banner">📖 ปลดล็อกทำเนียบผีใหม่: "${actualGhost.name}" (${this.profileMgr.profile.discoveredGhosts.length}/${GHOSTS.length} ตน)</div>`
+      ? `<div class="result-unlock-banner">📖 ปลดล็อกทำเนียบผีใหม่: "${actualGhost.name}" — ครบ ${this.profileMgr.profile.discoveredGhosts.length}/${GHOSTS.length} ตน</div>`
       : '';
 
     details.innerHTML = `
-      <div><strong>นักล่า:</strong> ${this.profileMgr.profile.playerName} (${loadout.icon} ${loadout.name}) • <strong>ระดับ:</strong> ${diff.name} (${diff.badge})</div>
-      <div><strong>ชนิดผีที่แท้จริง:</strong> ${actualGhost.name} (${actualGhost.title})</div>
+      <div><strong>นักล่า:</strong> ${this.profileMgr.profile.playerName} • ${loadout.icon} ${loadout.name} • <strong>ระดับ:</strong> ${diff.name}</div>
+      <div><strong>ชนิดผีที่แท้จริง:</strong> ${actualGhost.name} — ${actualGhost.title}</div>
       <div><strong>ห้องที่ผีสิงอยู่:</strong> ${this.ghostCtrl.hauntedRoom.name}</div>
       <div><strong>หลักฐานทั้ง 3 อย่าง:</strong> ${evNames}</div>
       <div><strong>เวลาที่ใช้:</strong> ${mins} นาที ${secs} วินาที • <strong>ขวัญคงเหลือ:</strong> ${Math.round(this.sanity)}%</div>
@@ -2487,13 +2488,13 @@ export class GameEngine {
         type: 'spirit_house',
         prompt: preEntry
           ? this.isTouchDevice
-            ? 'ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน (คุ้มครองขวัญ 90 วิ)'
-            : '[E] ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน (ได้บัฟคุ้มครองขวัญ 90 วิ)'
+            ? 'ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
+            : '[E] ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
           : this.spiritPrayLeft > 0
             ? this.isTouchDevice
-              ? `ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft})`
-              : `[E] ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง)`
-            : 'ศาลพระภูมิ (ธูปเทียนหน้าศาลมอดลงแล้ว)',
+              ? `ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft}`
+              : `[E] ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง`
+            : 'ศาลพระภูมิ — ธูปเทียนหน้าศาลมอดลงแล้ว',
         shortLabel: 'ไหว้ศาล',
       });
       return;
@@ -2512,10 +2513,10 @@ export class GameEngine {
       this.setInteractTarget({
         type: 'buddha_altar',
         prompt: this.buddhaPrayed
-          ? 'หิ้งพระไม้สัก (คุณกราบไหว้ไปแล้วในคืนนี้)'
+          ? 'หิ้งพระไม้สัก — กราบไหว้ไปแล้วในคืนนี้'
           : this.isTouchDevice
-            ? 'กราบไหว้พระไม้สัก (+22% ขวัญ • ชะลอ Hunt)'
-            : '[E] กราบไหว้พระไม้สัก (+22% ขวัญ • ชะลอ Hunt 25 วิ)',
+            ? 'กราบไหว้พระไม้สัก — ฟื้นขวัญ +22%'
+            : '[E] กราบไหว้พระไม้สัก — ฟื้นขวัญ +22% และชะลอผีออกล่า',
         shortLabel: 'ไหว้พระ',
       });
       return;
@@ -2524,10 +2525,10 @@ export class GameEngine {
       this.setInteractTarget({
         type: 'ghost_jar',
         prompt: this.ghostJarSealed
-          ? 'หม้อแม่นาค (สะกดวิญญาณไปแล้วในคืนนี้)'
+          ? 'หม้อแม่นาค — สะกดวิญญาณไปแล้วในคืนนี้'
           : this.isTouchDevice
-            ? 'บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (หยุด Hunt / ผีสงบ 45 วิ)'
-            : '[E] บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (หยุด Hunt / ผีสงบ 45 วิ)',
+            ? 'บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ'
+            : '[E] บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ',
         shortLabel: 'สะกดหม้อ',
       });
       return;
@@ -2542,10 +2543,10 @@ export class GameEngine {
       this.setInteractTarget({
         type: 'ouija',
         prompt: this.ouijaBroken
-          ? 'กระดานผีถ้วยแก้ว (ถ้วยแก้วแตกไปแล้ว!)'
+          ? 'กระดานผีถ้วยแก้ว — ถ้วยแก้วแตกไปแล้ว!'
           : this.isTouchDevice
-            ? 'ลองของเล่นกระดานผีถ้วยแก้ว (เสี่ยงถ้วยแตก!)'
-            : '[E] ลองของเล่นกระดานผีถ้วยแก้ว (ถามคำใบ้ — เสี่ยงถ้วยแตก!)',
+            ? 'เล่นกระดานผีถ้วยแก้ว — เสี่ยงถ้วยแตก!'
+            : '[E] เล่นกระดานผีถ้วยแก้ว — ถามคำใบ้ เสี่ยงถ้วยแตก!',
         shortLabel: 'ผีถ้วยแก้ว',
       });
       return;
@@ -2557,7 +2558,7 @@ export class GameEngine {
       if (ud.interactType === 'door') {
         const door = this.world.doors.find((d) => d.id === ud.doorId);
         if (door) {
-          const lockedText = door.lockedForHunt ? ' (ถูกล็อกด้วยอาถรรพ์!)' : '';
+          const lockedText = door.lockedForHunt ? ' — ถูกล็อกด้วยอาถรรพ์!' : '';
           this.setInteractTarget({
             type: 'door',
             id: door.id,
@@ -2915,8 +2916,8 @@ export class GameEngine {
       this.setInteractTarget({
         type: 'tamnak_board',
         prompt: this.isTouchDevice
-          ? 'ดูบอร์ดคดีอาถรรพ์ (ปรับความยาก / สายความถนัด)'
-          : '[E] บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด)',
+          ? 'ดูบอร์ดคดีอาถรรพ์ — ปรับคืนและสายความถนัด'
+          : '[E] บอร์ดคดีอาถรรพ์ — เลือกคืนและสายความถนัด',
         shortLabel: 'บอร์ดคดี',
       });
       return;
@@ -2927,7 +2928,7 @@ export class GameEngine {
         type: 'tamnak_bestiary',
         prompt: this.isTouchDevice
           ? 'เปิดสมุดทำเนียบผี 6 ตน'
-          : '[E] เปิดสมุดทำเนียบผี 6 ตน (ดูประวัติผีที่ปลดล็อก)',
+          : '[E] เปิดสมุดทำเนียบผี 6 ตน',
         shortLabel: 'ทำเนียบผี',
       });
       return;
@@ -2971,7 +2972,7 @@ export class GameEngine {
       } else if (ud.interactType === 'tamnak_board') {
         this.setInteractTarget({
           type: 'tamnak_board',
-          prompt: '[E] บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด)',
+          prompt: '[E] บอร์ดคดีอาถรรพ์ — เลือกคืนและสายความถนัด',
           shortLabel: 'บอร์ดคดี',
         });
         return;
@@ -3003,8 +3004,8 @@ export class GameEngine {
             type: 'tamnak_friend',
             id: fr.id,
             prompt: this.isTouchDevice
-              ? `คุยกับ ${fr.name} (${fr.role})`
-              : `[E] คุยกับ ${fr.name} (${fr.role})`,
+              ? `คุยกับ ${fr.name}`
+              : `[E] คุยกับ ${fr.name} — ${fr.role}`,
             shortLabel: `คุย${fr.name}`,
           });
           return;

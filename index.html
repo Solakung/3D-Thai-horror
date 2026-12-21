@@ -14,7 +14,7 @@
     />
     <meta
       name="description"
-      content="เกม 3D ล่าท้าผีบ้านไม้ไทยโบราณสไตล์วัยรุ่น ใช้ของขลังและพิธีกรรมความเชื่อไทยเพื่อสืบหาชนิดผีโดยไม่พึ่งเทคโนโลยี"
+      content="เกม 3D ล่าท้าผีบ้านไม้ไทยโบราณ พึ่งของขลังและพิธีกรรมความเชื่อไทยเพื่อสืบหาชนิดผี"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -53,14 +53,14 @@
           <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
           <h1 class="game-title">เรือนอาถรรพ์</h1>
           <p class="title-subtitle">
-            ล่าท้าผีบ้านไม้ร้างแบบ<strong>ไร้เทคโนโลยี</strong> — พึ่งเพียงของขลังและความเชื่อไทยเพื่อสืบหาชนิดผีก่อนขวัญจะดับสูญ
+            ก้าวเข้าสู่บ้านไม้ร้างท้ายสวนกล้วย พึ่งเพียงของขลังและพิธีกรรมความเชื่อไทยเพื่อสืบหาชนิดผีก่อนขวัญจะดับสูญ
           </p>
         </div>
 
         <!-- Live Saved Profile Stats Bar -->
         <div class="lobby-stats-bar" id="lobby-stats-bar">
           <div class="lobby-stat-chip gold">
-            <span class="stat-label">ค่าครู (เบี้ยแก้)</span>
+            <span class="stat-label">เบี้ยแก้</span>
             <strong id="stat-coins">🐚 60</strong>
           </div>
           <div class="lobby-stat-chip">
@@ -85,7 +85,7 @@
         <div class="lobby-setup-grid">
           <div class="lobby-col">
             <div class="lobby-section-label">
-              <span>ชื่อนักล่าท้าผี (ผู้เล่น #1)</span>
+              <span>ชื่อนักล่าท้าผี</span>
             </div>
             <input
               type="text"
@@ -104,12 +104,12 @@
 
           <div class="lobby-col">
             <div class="lobby-section-label">
-              <span>เลือกคืนอาถรรพ์ (ระดับความยาก)</span>
+              <span>เลือกคืนอาถรรพ์</span>
             </div>
             <div class="lobby-option-list" id="lobby-difficulty-list"></div>
 
             <div class="lobby-section-label" style="margin-top: 12px">
-              <span>แก๊งวัยรุ่นในตำหนัก (พร้อมขยาย Co-op 4 คน)</span>
+              <span>แก๊งวัยรุ่นในตำหนัก</span>
             </div>
             <div class="squad-row compact" id="squad-slots">
               <div class="squad-slot filled">
@@ -133,11 +133,11 @@
         </div>
 
         <div class="title-actions">
-          <button id="btn-enter-tamnak" class="btn-primary">🏛️ เข้าตำหนักพ่อครู (3D)</button>
+          <button id="btn-enter-tamnak" class="btn-primary">🏛️ เข้าตำหนักพ่อครู</button>
           <button id="btn-start-game" class="btn-tutorial">🔥 ออกล่าทันที</button>
           <button id="btn-open-tamnak-shop" class="btn-secondary">🧿 เช่าบูชาของขลัง</button>
           <button id="btn-start-tutorial" class="btn-secondary">🕯️ ฝึกกับหลวงพี่</button>
-          <button id="btn-open-bestiary" class="btn-ghost">📖 ทำเนียบ (<span id="btn-bestiary-count">0/6</span>)</button>
+          <button id="btn-open-bestiary" class="btn-ghost">📖 ทำเนียบ <span id="btn-bestiary-count">0/6</span></button>
           <button id="btn-toggle-guide" class="btn-ghost">📜 คู่มือการเล่น</button>
           <button id="btn-open-settings-lobby" class="btn-ghost">⚙ ตั้งค่า</button>
         </div>
@@ -151,7 +151,7 @@
       <div class="hud-top-left">
         <div class="room-indicator">
           <span class="room-dot" id="room-dot"></span>
-          <span id="room-name">ลานหน้าบ้าน (เขตปลอดภัย)</span>
+          <span id="room-name">ลานหน้าบ้าน</span>
         </div>
         <div class="objective-hint" id="objective-hint">
           เข้าไปสำรวจในเรือนไม้ หาหลักฐาน 3 อย่าง แล้วจดลงสมุด [J]
@@ -214,7 +214,7 @@
       <!-- Tamnak Pho Khru 3D Safe-House Hub Bar (visible only in phase === 'hub') -->
       <div id="tamnak-hub-bar" class="hidden">
         <div class="hub-bar-info">
-          <span class="hub-bar-title">🏛️ ตำหนักพ่อครู • ห้องพักเตรียมตัว (พร้อมรองรับ Co-op 4 คน)</span>
+          <span class="hub-bar-title">🏛️ ตำหนักพ่อครู • ห้องเตรียมตัวก่อนออกล่า</span>
           <span class="hub-bar-sub">
             [WASD] เดินสำรวจ • โต๊ะขันครูกลางห้อง: เช่าบูชาของขลัง • บอร์ดซ้าย: เลือกคืน • โต๊ะขวา: ทำเนียบผี • ประตูหลัง: ออกล่า!
           </span>
@@ -420,7 +420,7 @@
 
               <!-- Yard (Safe Zone) -->
               <rect x="8" y="182" width="224" height="88" class="fp-room safe" />
-              <text x="120" y="200" class="fp-label">ลานหน้าบ้าน (เขตปลอดภัย)</text>
+              <text x="120" y="200" class="fp-label">ลานหน้าบ้าน</text>
               <circle cx="72" cy="227" r="4" fill="#b87a24" />
               <text x="72" y="239" class="fp-marker-label">ศาลพระภูมิ</text>
               <rect x="155" y="224" width="14" height="9" rx="1.5" fill="#4f6c48" />
@@ -434,7 +434,7 @@
             </svg>
             <div class="floorplan-legend">
               <span>🔴 ตำแหน่งคุณ</span>
-              <span>🟫 ตู้ซ่อนผี (2)</span>
+              <span>🟫 ตู้ซ่อนผี</span>
               <span>🟡 หิ้งพระ/ศาล</span>
             </div>
           </div>
@@ -469,12 +469,12 @@
       </div>
     </div>
 
-    <!-- Ghost Bestiary Modal (สมุดทำเนียบผี 6 ตน & สถิติในเครื่อง) -->
+    <!-- Ghost Bestiary Modal -->
     <div id="bestiary-overlay" class="screen-overlay hidden">
       <div class="modal-card bestiary-card">
         <div class="bestiary-header">
           <div>
-            <p class="title-eyebrow" style="margin-bottom: 2px">บันทึกการสืบสวนอาถรรพ์ (บันทึกอัตโนมัติในเครื่อง)</p>
+            <p class="title-eyebrow" style="margin-bottom: 2px">บันทึกการสืบสวนอาถรรพ์</p>
             <h2>📖 สมุดทำเนียบผีไทย</h2>
           </div>
           <button id="btn-close-bestiary" class="btn-close" aria-label="ปิดทำเนียบผี">✕ ปิด</button>
@@ -571,7 +571,7 @@
             <label class="setting-toggle-row">
               <div>
                 <div class="setting-row-head" style="margin-bottom: 2px">
-                  <span>โหมดกราฟิกประหยัดแบต (มือถือ / เครื่องสเปกเบา)</span>
+                  <span>โหมดกราฟิกประหยัดแบต</span>
                 </div>
                 <div class="setting-desc">ปิดอนุภาคฝนตก 3D และลดความละเอียดพิกเซลเพื่อให้เฟรมเรตลื่นขึ้น</div>
               </div>
@@ -591,14 +591,14 @@
       <div class="modal-card guide-modal-card">
         <div class="bestiary-header">
           <div>
-            <p class="title-eyebrow" style="margin-bottom: 2px">ตำราล่าท้าผีฉบับไร้เทคโนโลยี</p>
+            <p class="title-eyebrow" style="margin-bottom: 2px">ตำราล่าท้าผีบ้านไม้ร้าง</p>
             <h2>📜 คู่มือการเล่น</h2>
           </div>
           <button id="btn-close-guide" class="btn-close" aria-label="ปิดคู่มือ">✕ ปิด</button>
         </div>
 
         <div class="guide-controls-strip">
-          <span><strong>เดิน:</strong> <kbd>W A S D</kbd> / จอยซ้าย (มือถือ)</span>
+          <span><strong>เดิน:</strong> <kbd>W A S D</kbd> / จอยซ้าย</span>
           <span><strong>วิ่ง:</strong> <kbd>Shift</kbd></span>
           <span><strong>โต้ตอบ/เก็บของ:</strong> <kbd>E</kbd></span>
           <span><strong>ใช้ของขลัง:</strong> <kbd>คลิกซ้าย</kbd> / <kbd>F</kbd></span>
@@ -610,10 +610,10 @@
           <article class="guide-visual-card">
             <img src="assets/textures/guide_tools.jpg" alt="ของขลังทั้ง 6 ชิ้น" class="guide-visual-img" />
             <div class="guide-visual-content">
-              <h3>1. ของขลังไร้เทคโนโลยีทั้ง 6 ชิ้น</h3>
+              <h3>1. ของขลังติดตัวทั้ง 6 ชิ้น</h3>
               <ul>
                 <li><strong>[1] ตะเกียงน้ำมัน:</strong> ส่องทางและสังเกตเปลวไฟ — กดดับทันทีเมื่อผีออกล่า!</li>
-                <li><strong>[2] ธูป / [3] ขันน้ำมนต์ / [4] แป้ง-ข้าวสาร:</strong> วางทิ้งไว้กลางห้องผีสิงเพื่อจับหลักฐาน (กด <strong>[E]</strong> เก็บธูป/ขันน้ำมนต์/ผ้ายันต์ย้ายห้องได้)</li>
+                <li><strong>[2] ธูป / [3] ขันน้ำมนต์ / [4] แป้ง-ข้าวสาร:</strong> วางทิ้งไว้กลางห้องผีสิงเพื่อจับหลักฐาน และกด <strong>[E]</strong> เก็บย้ายห้องได้</li>
                 <li><strong>[5] กระจกโบราณ / [C] ลอดหว่างขา:</strong> ใช้ส่องหาดวงไฟและเงาวิญญาณ</li>
                 <li><strong>[6] ผ้ายันต์แดง:</strong> วางดักหรือชูขับไล่ผีขณะออกล่าได้ทันที</li>
               </ul>
@@ -625,7 +625,7 @@
             <div class="guide-visual-content">
               <h3>2. จับหลักฐาน 3 อย่างเพื่อระบุชื่อผี</h3>
               <ul>
-                <li>ผีแต่ละตนมีหลักฐาน <strong>3 อย่างไม่ซ้ำกัน</strong> — ต้องรอให้ของขลังค่อยๆ แสดงผล (8–15 วิ)</li>
+                <li>ผีแต่ละตนมีหลักฐาน <strong>3 อย่างไม่ซ้ำกัน</strong> — รอให้ของขลังค่อยๆ แสดงผลราว 8–15 วินาที</li>
                 <li><strong>เปลวตะเกียงสีเขียว</strong>, <strong>ควันธูปม้วนแดง-เขียว</strong>, <strong>ขันน้ำมนต์เดือดดำ</strong>, <strong>รอยเท้าบนแป้ง</strong>, <strong>เงาผ่านกระจก</strong> และ <strong>ข้าวของขยับ/เก้าอี้โยกเอง</strong></li>
                 <li>เปิดสมุด <strong>[J]</strong> เพื่อดู <strong>แผนผังบ้าน</strong> ติ๊กหลักฐานตัดช้อยส์ แล้วส่งคำตอบ!</li>
               </ul>
@@ -635,10 +635,10 @@
           <article class="guide-visual-card">
             <img src="assets/textures/guide_survival.jpg" alt="การเอาชีวิตรอดตอนผีออกล่า" class="guide-visual-img" />
             <div class="guide-visual-content">
-              <h3>3. เอาชีวิตรอดเมื่อหมาหอน (Hunt!)</h3>
+              <h3>3. เอาชีวิตรอดเมื่อหมาหอน</h3>
               <ul>
-                <li>เสียง <strong>หมาหอนโหยหวน</strong> คือลางเตือน 2.8 วิ ก่อนประตูหน้าบ้านจะกระแทกล็อก!</li>
-                <li>รีบวิ่งไปหลบใน <strong>ตู้เสื้อผ้าโบราณ</strong> (ห้องนอนยาย / ห้องเก็บของ) หรือปิดประตูห้อง แล้ว <strong>ดับตะเกียง</strong> อยู่นิ่งๆ</li>
+                <li>เสียง <strong>หมาหอนโหยหวน</strong> คือลางเตือนก่อนประตูหน้าบ้านจะกระแทกล็อก!</li>
+                <li>รีบวิ่งไปหลบใน <strong>ตู้เสื้อผ้าโบราณ</strong> ในห้องนอนยายหรือห้องเก็บของ หรือปิดประตูห้อง แล้ว <strong>ดับตะเกียง</strong> อยู่นิ่งๆ</li>
                 <li>หากจวนตัว กดถือ <strong>ผ้ายันต์แดง [6]</strong> แล้วกดใช้งานเพื่อไล่ผีถอยหนี</li>
               </ul>
             </div>
@@ -649,9 +649,9 @@
             <div class="guide-visual-content">
               <h3>4. พิธีกรรม &amp; ของต้องห้ามในเรือน</h3>
               <ul>
-                <li><strong>ศาลพระภูมิหน้าบ้าน:</strong> ไหว้ขอขมาก่อนเข้าเรือนเพื่อรับบัฟ <em>“เจ้าที่คุ้มครอง”</em> (ขวัญลดช้าลง 90 วิ) และกลับมาไหว้เรียกขวัญได้</li>
-                <li><strong>หิ้งพระไม้สัก &amp; หม้อแม่นาค (ห้องพระ):</strong> กราบพระเพิ่มขวัญ +22% (ระวังผีอาฆาตแรงดับเทียน!) / สะกดหม้อให้ผีสงบ 45 วิ</li>
-                <li><strong>กระดานผีถ้วยแก้ว (ห้องโถง):</strong> ถามชื่อห้องหรือหลักฐานได้ แต่ขวัญจะลดเรื่อยๆ จนมือสั่นเสี่ยงทำแก้วคว่ำ!</li>
+                <li><strong>ศาลพระภูมิหน้าบ้าน:</strong> ไหว้ขอขมาก่อนเข้าเรือนเพื่อรับพร <em>“เจ้าที่คุ้มครอง”</em> ให้ขวัญลดช้าลง 90 วิ และกลับมาไหว้เรียกขวัญได้</li>
+                <li><strong>หิ้งพระไม้สัก &amp; หม้อแม่นาค:</strong> อยู่ในห้องพระ กราบพระเพิ่มขวัญ +22% แต่ระวังผีอาฆาตแรงดับเทียน และสะกดหม้อให้ผีสงบ 45 วิ</li>
+                <li><strong>กระดานผีถ้วยแก้ว:</strong> วางกลางห้องโถง ถามชื่อห้องหรือหลักฐานได้ แต่ขวัญจะลดเรื่อยๆ จนมือสั่นเสี่ยงทำแก้วคว่ำ!</li>
               </ul>
             </div>
           </article>
@@ -666,7 +666,7 @@
       </div>
     </div>
 
-    <!-- Tamnak Pho Khru Occult Shop Modal (โต๊ะขันครู — เช่าบูชาของขลัง & เครื่องรางถาวร) -->
+    <!-- Tamnak Pho Khru Occult Shop Modal -->
     <div id="tamnak-shop-modal" class="screen-overlay hidden">
       <div class="modal-card tamnak-shop-card">
         <div class="bestiary-header">
@@ -694,10 +694,10 @@
           </div>
         </div>
 
-        <div class="tamnak-section-title">1. ของขลังพกเสริมเข้าเรือน (ใช้ในคืนถัดไป — จัดลงย่ามอัตโนมัติ)</div>
+        <div class="tamnak-section-title">1. ของขลังพกเสริมเข้าเรือน — จัดลงย่ามอัตโนมัติในคืนถัดไป</div>
         <div id="tamnak-consumables-grid" class="tamnak-grid"></div>
 
-        <div class="tamnak-section-title">2. เครื่องรางลงอาคม (ปลดล็อกติดตัวถาวรทุกคืน!)</div>
+        <div class="tamnak-section-title">2. เครื่องรางลงอาคม — ปลดล็อกติดตัวถาวรทุกคืน</div>
         <div id="tamnak-charms-grid" class="tamnak-grid charms"></div>
 
         <div class="guide-modal-footer">
@@ -719,8 +719,8 @@
         <p id="result-summary" class="result-summary"></p>
         <div id="result-details" class="result-details"></div>
         <div class="modal-actions">
-          <button id="btn-play-again" class="btn-primary">ล่าท้าผีคืนต่อไป (สุ่มผีใหม่)</button>
-          <button id="btn-result-tamnak" class="btn-tutorial">🏛️ กลับตำหนักพ่อครู (เช่าบูชา)</button>
+          <button id="btn-play-again" class="btn-primary">ล่าท้าผีคืนต่อไป</button>
+          <button id="btn-result-tamnak" class="btn-tutorial">🏛️ กลับตำหนักพ่อครู</button>
           <button id="btn-back-lobby" class="btn-ghost">กลับหน้าเมนู</button>
         </div>
       </div>

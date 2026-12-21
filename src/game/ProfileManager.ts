@@ -92,7 +92,7 @@ export interface TamnakCharmItem {
 export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
   {
     id: 'holyElixir',
-    name: 'น้ำมนต์ปลอบขวัญ (ขวดพกพา)',
+    name: 'น้ำมนต์ปลอบขวัญ',
     icon: '🧪',
     cost: 45,
     maxStack: 3,
@@ -100,7 +100,7 @@ export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
   },
   {
     id: 'extraYant',
-    name: 'ผ้ายันต์แดงลงอักขระ (+1)',
+    name: 'ผ้ายันต์แดงลงอักขระ +1',
     icon: '📜',
     cost: 40,
     maxStack: 3,
@@ -116,7 +116,7 @@ export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
   },
   {
     id: 'extraIncense',
-    name: 'ธูป 3 ดอกชุดพิเศษ (+1)',
+    name: 'ธูป 3 ดอกชุดพิเศษ +1',
     icon: '🥢',
     cost: 25,
     maxStack: 3,
@@ -124,7 +124,7 @@ export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
   },
   {
     id: 'extraHolyWater',
-    name: 'ขันน้ำมนต์ทองเหลือง (+1)',
+    name: 'ขันน้ำมนต์ทองเหลือง +1',
     icon: '🥣',
     cost: 30,
     maxStack: 2,
@@ -132,7 +132,7 @@ export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
   },
   {
     id: 'extraPowder',
-    name: 'ถุงแป้งและข้าวสารเสก (+1)',
+    name: 'ถุงแป้งและข้าวสารเสก +1',
     icon: '🍚',
     cost: 25,
     maxStack: 3,
@@ -143,15 +143,15 @@ export const TAMNAK_CONSUMABLES: TamnakConsumableItem[] = [
 export const TAMNAK_CHARMS: TamnakCharmItem[] = [
   {
     id: 'takrut',
-    name: 'ตะกรุดโทนกันตาย (ถาวร)',
+    name: 'ตะกรุดโทนกันตาย',
     icon: '🧿',
     maxLevel: 1,
     costs: [220],
-    desc: 'หากโดนผีจับขณะออกล่า ตะกรุดจะขาดรับเคราะห์แทน ดีดผีถอยและฟื้นขวัญ +20% (1 ครั้ง/คืน)',
+    desc: 'หากโดนผีจับขณะออกล่า ตะกรุดจะขาดรับเคราะห์แทน 1 ครั้งต่อคืน ดีดผีถอยและฟื้นขวัญ +20%',
   },
   {
     id: 'saiSin',
-    name: 'สายสิญจน์ผูกข้อมือ (Lv.1–3)',
+    name: 'สายสิญจน์ผูกข้อมือ',
     icon: '🧵',
     maxLevel: 3,
     costs: [90, 160, 260],
@@ -159,7 +159,7 @@ export const TAMNAK_CHARMS: TamnakCharmItem[] = [
   },
   {
     id: 'prayerBeads',
-    name: 'ประคำไม้พะยูง (Lv.1–2)',
+    name: 'ประคำไม้พะยูง',
     icon: '📿',
     maxLevel: 2,
     costs: [110, 210],
@@ -167,7 +167,7 @@ export const TAMNAK_CHARMS: TamnakCharmItem[] = [
   },
   {
     id: 'monkBag',
-    name: 'ย่ามลงอาคมพ่อครู (ถาวร)',
+    name: 'ย่ามลงอาคมพ่อครู',
     icon: '🎒',
     maxLevel: 1,
     costs: [180],
@@ -234,7 +234,7 @@ export const LOADOUTS: LoadoutConfig[] = [
     name: 'สายจิตแข็ง',
     icon: '🕯️',
     shortPerk: 'ขวัญลดช้า',
-    desc: 'ขวัญลดช้าลง 22% (รวมผีถ้วยแก้ว) • ไหว้ศาลเพิ่ม +1 ครั้ง',
+    desc: 'ขวัญลดช้าลง 22% รวมถึงตอนเล่นผีถ้วยแก้ว • ไหว้ศาลเพิ่ม +1 ครั้ง',
     extraIncense: 0,
     extraHolyWater: 0,
     extraYant: 0,
@@ -424,7 +424,7 @@ export class ProfileManager {
       return { ok: false, reason: 'พกในย่ามเต็มจำนวนสูงสุดแล้ว' };
     }
     if (this.profile.meritCoins < item.cost) {
-      return { ok: false, reason: 'เบี้ยแก้ (ค่าครู) ไม่พอ' };
+      return { ok: false, reason: 'เบี้ยแก้ไม่พอ' };
     }
     this.profile.meritCoins -= item.cost;
     this.profile.stash[id]++;
@@ -441,7 +441,7 @@ export class ProfileManager {
     }
     const cost = item.costs[curLv];
     if (this.profile.meritCoins < cost) {
-      return { ok: false, reason: 'เบี้ยแก้ (ค่าครู) ไม่พอ' };
+      return { ok: false, reason: 'เบี้ยแก้ไม่พอ' };
     }
     this.profile.meritCoins -= cost;
     if (id === 'saiSin') this.profile.charms.saiSinLevel++;

@@ -2,12 +2,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GhostDefinition, RoomId, ToolId } from './types';
 
+export interface SmokeWisp {
+  sprite: THREE.Sprite;
+  stickX: number;
+  seed: number;
+  rotSpeed: number;
+  baseScale: number;
+}
+
 export interface PlacedIncense {
   group: THREE.Group;
   roomId: RoomId;
   pos: THREE.Vector3;
-  smokeParticles: THREE.Mesh[];
+  smokeWisps: SmokeWisp[];
   emberMat: THREE.MeshBasicMaterial;
+  emberLight: THREE.PointLight;
   anomalyTriggered: boolean;
   notified: boolean;
   triggerDelay: number;
@@ -53,7 +62,13 @@ export class OccultToolsManager {
   public leftHandGroup = new THREE.Group();
   private toolMeshes = new Map<ToolId, THREE.Object3D>();
   public lanternLight: THREE.PointLight;
+  public lanternForwardLight: THREE.SpotLight;
+  private lanternTarget = new THREE.Object3D();
+  private lanternGlowSprite: THREE.Sprite | null = null;
   private lanternFlameMat: THREE.MeshBasicMaterial;
+  private smokeTex: THREE.CanvasTexture;
+  private glowTex: THREE.CanvasTexture;
+  private handIncenseWisps: SmokeWisp[] = [];
   private yantTex: THREE.Texture;
 
   public counts: Record<ToolId, number> = {
@@ -90,15 +105,76 @@ export class OccultToolsManager {
     this.leftHandGroup.position.set(-0.34, -0.34, -0.48);
     camera.add(this.leftHandGroup);
 
-    // Primary lantern/candle light carried by player (zero-tech lighting!)
-    this.lanternLight = new THREE.PointLight(0xffaa52, 3.0, 14.5, 1.5);
-    this.lanternLight.position.set(0.28, -0.1, -0.45);
+    // Dual oil-lantern lighting rig: warm omnidirectional glow + soft wide forward throw
+    this.lanternLight = new THREE.PointLight(0xffbc68, 9.5, 19.5, 1.15);
+    this.lanternLight.position.set(0.24, -0.05, -0.45);
     camera.add(this.lanternLight);
 
-    this.lanternFlameMat = new THREE.MeshBasicMaterial({ color: 0xffc66b });
+    this.lanternForwardLight = new THREE.SpotLight(0xffca7a, 12.5, 25.0, Math.PI / 2.45, 0.88, 1.15);
+    this.lanternForwardLight.position.set(0.18, -0.04, -0.34);
+    this.lanternTarget.position.set(0, -0.18, -6.5);
+    camera.add(this.lanternTarget);
+    this.lanternForwardLight.target = this.lanternTarget;
+    camera.add(this.lanternForwardLight);
+
+    this.smokeTex = this.createSmokeTexture();
+    this.glowTex = this.createGlowTexture();
+    this.lanternFlameMat = new THREE.MeshBasicMaterial({ color: 0xffd782 });
     this.yantTex = this.texLoader.load('assets/textures/yant_cloth.png');
     this.yantTex.colorSpace = THREE.SRGBColorSpace;
     this.buildHandModels();
+  }
+
+  private createSmokeTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, size, size);
+
+    // Layered soft off-center puffs create an organic wispy smoke silhouette
+    const blobs: [number, number, number, number][] = [
+      [64, 64, 48, 0.36],
+      [50, 56, 36, 0.28],
+      [78, 60, 34, 0.26],
+      [60, 78, 32, 0.24],
+      [70, 44, 28, 0.22],
+      [44, 72, 26, 0.18],
+    ];
+    for (const [cx, cy, r, a] of blobs) {
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${a})`);
+      grad.addColorStop(0.45, `rgba(242, 240, 236, ${a * 0.52})`);
+      grad.addColorStop(0.8, `rgba(220, 220, 220, ${a * 0.14})`);
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createGlowTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255, 248, 214, 0.95)');
+    grad.addColorStop(0.28, 'rgba(255, 198, 108, 0.55)');
+    grad.addColorStop(0.65, 'rgba(255, 146, 54, 0.16)');
+    grad.addColorStop(1, 'rgba(255, 120, 30, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   public async loadRealLanternModel(): Promise<void> {
@@ -275,6 +351,21 @@ export class OccultToolsManager {
       flame.position.set(0, -0.01, 0);
       container.add(flame);
 
+      const glowSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.glowTex,
+          color: 0xffd078,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      glowSprite.position.set(0, 0.0, 0.01);
+      glowSprite.scale.set(0.24, 0.24, 1);
+      container.add(glowSprite);
+      this.lanternGlowSprite = glowSprite;
+
       const old = this.toolMeshes.get('lantern');
       if (old) this.handGroup.remove(old);
       this.toolMeshes.set('lantern', container);
@@ -298,17 +389,31 @@ export class OccultToolsManager {
     glass.position.y = -0.02;
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 6), this.lanternFlameMat);
     flame.position.y = -0.03;
+    const glowSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: 0xffd078,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    glowSprite.position.set(0, -0.02, 0.01);
+    glowSprite.scale.set(0.22, 0.22, 1);
+    this.lanternGlowSprite = glowSprite;
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.05, 10), brass);
     cap.position.y = 0.06;
-    lanternGroup.add(base, glass, flame, cap);
+    lanternGroup.add(base, glass, flame, glowSprite, cap);
     this.registerTool('lantern', lanternGroup);
 
-    // 2. Incense bundle (ธูป 3 ดอก)
+    // 2. Incense bundle (ธูป 3 ดอก) with delicate wispy rising smoke
     const incenseGroup = new THREE.Group();
     const stickMat = new THREE.MeshStandardMaterial({ color: 0x8f7958, roughness: 0.9 });
     const redStemMat = new THREE.MeshStandardMaterial({ color: 0xa6261d, roughness: 0.8 });
     const tipMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
-    for (const dx of [-0.016, 0, 0.016]) {
+    const handStickXs = [-0.016, 0, 0.016];
+    for (const dx of handStickXs) {
       const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.22, 6), stickMat);
       stick.position.set(dx, 0.03, 0);
       stick.rotation.z = dx * 2.2;
@@ -317,6 +422,27 @@ export class OccultToolsManager {
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), tipMat);
       tip.position.set(dx * 1.45, 0.14, 0);
       incenseGroup.add(stick, stem, tip);
+    }
+    this.handIncenseWisps = [];
+    for (let i = 0; i < 9; i++) {
+      const stickX = handStickXs[i % 3] * 1.45;
+      const mat = new THREE.SpriteMaterial({
+        map: this.smokeTex,
+        color: 0xdad4ca,
+        transparent: true,
+        opacity: 0.25,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(stickX, 0.15, 0);
+      incenseGroup.add(sprite);
+      this.handIncenseWisps.push({
+        sprite,
+        stickX,
+        seed: i * 1.37 + Math.random() * 0.5,
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.4 + Math.random() * 0.4),
+        baseScale: 0.035 + Math.random() * 0.015,
+      });
     }
     this.registerTool('incense', incenseGroup);
 
@@ -426,7 +552,8 @@ export class OccultToolsManager {
     this.evidenceSpeedMult = loadout?.evidenceSpeedMult ?? 1.0;
     this.blessedOilActive = Boolean(loadout?.blessedOil);
     this.blessedOilShieldLeft = this.blessedOilActive ? 1 : 0;
-    this.lanternLight.distance = this.blessedOilActive ? 21.0 : 14.5;
+    this.lanternLight.distance = this.blessedOilActive ? 26.0 : 19.5;
+    this.lanternForwardLight.distance = this.blessedOilActive ? 32.0 : 25.0;
     this.counts = {
       lantern: 1,
       incense: 3 + (loadout?.extraIncense ?? 0),
@@ -472,26 +599,44 @@ export class OccultToolsManager {
       group.add(pot);
     }
 
-    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6229 });
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6b2b });
     const stickMat = new THREE.MeshStandardMaterial({ color: 0x99825c });
-    for (const dx of [-0.025, 0, 0.025]) {
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 6), stickMat);
+    const stickXs = [-0.025, 0, 0.025];
+    for (const dx of stickXs) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.34, 6), stickMat);
       stick.position.set(dx, 0.24, 0);
       stick.rotation.z = dx * 2.6;
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), emberMat);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), emberMat);
       tip.position.set(dx * 1.4, 0.41, 0);
       group.add(stick, tip);
     }
 
-    const smokeParticles: THREE.Mesh[] = [];
-    for (let i = 0; i < 12; i++) {
-      const puff = new THREE.Mesh(
-        new THREE.SphereGeometry(0.032 + i * 0.005, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.4 })
-      );
-      puff.position.set(0, 0.42 + i * 0.09, 0);
-      group.add(puff);
-      smokeParticles.push(puff);
+    // Subtle warm ember glow illuminating the incense tips & wisps
+    const emberLight = new THREE.PointLight(0xff7733, 0.75, 2.2, 1.35);
+    emberLight.position.set(0, 0.44, 0);
+    group.add(emberLight);
+
+    // Realistic layered billboarding wispy smoke sprites rising from the 3 burning tips
+    const smokeWisps: SmokeWisp[] = [];
+    for (let i = 0; i < 26; i++) {
+      const stickX = stickXs[i % 3] * 1.4;
+      const mat = new THREE.SpriteMaterial({
+        map: this.smokeTex,
+        color: 0xd9d4ca,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(stickX, 0.42, 0);
+      group.add(sprite);
+      smokeWisps.push({
+        sprite,
+        stickX,
+        seed: i * 1.73 + Math.random() * 2.0,
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.28 + Math.random() * 0.45),
+        baseScale: 0.042 + Math.random() * 0.018,
+      });
     }
 
     this.worldContainer.add(group);
@@ -499,8 +644,9 @@ export class OccultToolsManager {
       group,
       roomId,
       pos: group.position.clone(),
-      smokeParticles,
+      smokeWisps,
       emberMat,
+      emberLight,
       anomalyTriggered: false,
       notified: false,
       triggerDelay: (8 + Math.random() * 6) / this.evidenceSpeedMult,
@@ -788,18 +934,35 @@ export class OccultToolsManager {
 
     if (!this.lanternLit) {
       this.lanternLight.intensity = 0.08;
+      this.lanternForwardLight.intensity = 0;
       this.lanternFlameMat.color.setHex(0x1a1512);
+      if (this.lanternGlowSprite) this.lanternGlowSprite.visible = false;
     } else if (isHunting) {
       // Violent flickering during hunt!
-      this.lanternLight.intensity = Math.random() > 0.35 ? 2.6 : 0.25;
+      const litPulse = Math.random() > 0.35;
+      this.lanternLight.intensity = litPulse ? 6.8 : 0.4;
+      this.lanternForwardLight.intensity = litPulse ? 8.5 : 0.2;
       this.lanternLight.color.setHex(0xff6b42);
+      this.lanternForwardLight.color.setHex(0xff7446);
       this.lanternFlameMat.color.setHex(0xff5226);
+      if (this.lanternGlowSprite) {
+        this.lanternGlowSprite.visible = litPulse;
+        (this.lanternGlowSprite.material as THREE.SpriteMaterial).color.setHex(0xff6b38);
+      }
     } else if (this.flameAnomalyActive) {
-      // Eerie cold cyan-green flame anomaly!
-      const flicker = 2.1 + Math.sin(time * 18) * 0.65 + Math.cos(time * 7.3) * 0.35;
-      this.lanternLight.intensity = flicker;
+      // Eerie cold cyan-green flame anomaly (still clearly illuminates room!)
+      const wave = Math.sin(time * 18) * 1.4 + Math.cos(time * 7.3) * 0.8;
+      this.lanternLight.intensity = Math.max(2.5, 7.2 + wave);
+      this.lanternForwardLight.intensity = Math.max(3.0, 9.2 + wave * 1.2);
       this.lanternLight.color.setHex(0x4affc9);
+      this.lanternForwardLight.color.setHex(0x5affd4);
       this.lanternFlameMat.color.setHex(0x52ffcf);
+      if (this.lanternGlowSprite) {
+        this.lanternGlowSprite.visible = true;
+        (this.lanternGlowSprite.material as THREE.SpriteMaterial).color.setHex(0x4affc9);
+        const s = 0.24 + Math.sin(time * 16) * 0.04;
+        this.lanternGlowSprite.scale.set(s, s, 1);
+      }
       if (!this.flameNotified) {
         this.flameNotified = true;
         onEvidenceNoticed(
@@ -808,12 +971,40 @@ export class OccultToolsManager {
         );
       }
     } else {
-      // Normal warm candle/oil-lantern glow
-      const baseIntensity =
-        (this.activeTool === 'lantern' ? 3.2 : 1.75) * (this.blessedOilActive ? 1.25 : 1.0);
-      this.lanternLight.intensity = baseIntensity + Math.sin(time * 9.2) * 0.14;
-      this.lanternLight.color.setHex(0xffaa52);
-      this.lanternFlameMat.color.setHex(0xffca6b);
+      // Warm, bright, clearly readable oil-lantern glow (still spooky outside the light cone!)
+      const oilMult = this.blessedOilActive ? 1.28 : 1.0;
+      const flicker = Math.sin(time * 8.4) * 0.28 + Math.cos(time * 13.7) * 0.14;
+      const basePoint = (this.activeTool === 'lantern' ? 9.5 : 5.8) * oilMult;
+      const baseSpot = (this.activeTool === 'lantern' ? 12.8 : 6.8) * oilMult;
+      this.lanternLight.intensity = basePoint + flicker;
+      this.lanternForwardLight.intensity = baseSpot + flicker * 1.15;
+      this.lanternLight.color.setHex(0xffbc68);
+      this.lanternForwardLight.color.setHex(0xffcc7e);
+      this.lanternFlameMat.color.setHex(0xffd782);
+      if (this.lanternGlowSprite) {
+        this.lanternGlowSprite.visible = true;
+        (this.lanternGlowSprite.material as THREE.SpriteMaterial).color.setHex(0xffd078);
+        const s = 0.23 + Math.sin(time * 9.5) * 0.018;
+        this.lanternGlowSprite.scale.set(s, s, 1);
+      }
+    }
+
+    // Subtle rising wisps on handheld incense sticks when holding [2]
+    if (this.activeTool === 'incense' && this.handIncenseWisps.length > 0) {
+      this.handIncenseWisps.forEach((w, idx) => {
+        const u = ((time * 0.42 + idx / this.handIncenseWisps.length) % 1.0 + 1.0) % 1.0;
+        const h = u * 0.28;
+        const swayX = Math.sin(time * 2.1 + w.seed + u * 4.0) * (0.006 + u * 0.028);
+        const swayZ = Math.cos(time * 1.7 + w.seed + u * 3.5) * (0.005 + u * 0.022);
+        w.sprite.position.set(w.stickX + swayX, 0.145 + h, swayZ);
+        const sc = w.baseScale * (0.65 + u * 3.2);
+        w.sprite.scale.set(sc, sc * 1.15, 1);
+        const mat = w.sprite.material as THREE.SpriteMaterial;
+        mat.rotation = w.seed + time * w.rotSpeed;
+        const fadeIn = Math.min(1, u / 0.16);
+        const fadeOut = Math.pow(1 - u, 1.45);
+        mat.opacity = 0.28 * fadeIn * fadeOut;
+      });
     }
 
     // Update Placed Incense (Evidence: incense_spiral) — wait 8-14s before reacting!
@@ -836,18 +1027,60 @@ export class OccultToolsManager {
         );
       }
 
-      inc.emberMat.color.setHex(active ? (Math.sin(time * 12) > 0 ? 0xff1e1e : 0x4effa1) : 0xff6229);
+      inc.emberMat.color.setHex(active ? (Math.sin(time * 11) > 0 ? 0xff2820 : 0x52ffa8) : 0xff6b2b);
+      inc.emberLight.color.setHex(active ? (Math.sin(time * 7) > 0 ? 0x4effa6 : 0xe83326) : 0xff7733);
+      inc.emberLight.intensity = active
+        ? 1.5 + Math.sin(time * 13) * 0.4
+        : 0.72 + Math.sin(time * 6.5) * 0.08;
 
-      inc.smokeParticles.forEach((p, idx) => {
-        const phase = (time * (active ? 1.55 : 0.55) + idx * 0.28) % 2.4;
-        const h = phase * (active ? 0.95 : 0.55);
-        const radius = active ? 0.16 * Math.sin(phase * 2.5) : 0.03 * phase;
-        const angle = phase * (active ? 6.5 : 1.2) + idx;
-        p.position.set(Math.cos(angle) * radius, 0.42 + h, Math.sin(angle) * radius);
-        const mat = p.material as THREE.MeshBasicMaterial;
-        mat.color.setHex(active ? (idx % 2 === 0 ? 0x45ffa8 : 0xd93829) : 0xb8b8b8);
-        mat.opacity = Math.max(0, 0.48 * (1 - phase / 2.4));
-      });
+      const count = inc.smokeWisps.length;
+      for (let idx = 0; idx < count; idx++) {
+        const w = inc.smokeWisps[idx];
+        const speed = active ? 0.56 : 0.25;
+        const u = ((time * speed + idx / count) % 1.0 + 1.0) % 1.0;
+
+        const maxH = active ? 1.75 : 1.25;
+        const h = u * maxH;
+
+        let ox: number;
+        let oz: number;
+        if (active) {
+          // Haunted double-helix curling spiral rising fast from the incense tips
+          const spiralR = (0.025 + Math.pow(u, 0.85) * 0.22) * (1 - u * 0.25);
+          const spiralA = u * Math.PI * 5.2 + time * 3.1 + (idx % 2) * Math.PI;
+          ox = Math.cos(spiralA) * spiralR;
+          oz = Math.sin(spiralA) * spiralR;
+        } else {
+          // Natural delicate incense thread near tips that gently curls & disperses upward
+          const spread = Math.pow(u, 1.35) * 0.17;
+          const curl1 = Math.sin(time * 1.15 + w.seed + u * 4.6);
+          const curl2 = Math.cos(time * 0.85 + w.seed * 1.3 + u * 3.4);
+          ox = w.stickX * (1 - u * 0.55) + curl1 * spread + Math.sin(u * 2.5 + time * 0.4) * 0.02;
+          oz = curl2 * spread * 0.85;
+        }
+
+        w.sprite.position.set(ox, 0.415 + h, oz);
+
+        // Slender wispy stream at ember tip -> wide gossamer cloud as it rises
+        const expand = active ? 0.75 + Math.pow(u, 0.9) * 7.2 : 0.55 + Math.pow(u, 1.1) * 5.8;
+        const sc = w.baseScale * expand;
+        w.sprite.scale.set(sc * (1 + u * 0.25), sc * (1.18 - u * 0.12), 1);
+
+        const mat = w.sprite.material as THREE.SpriteMaterial;
+        mat.rotation = w.seed + time * w.rotSpeed * (active ? 2.2 : 1.0);
+        mat.color.setHex(
+          active
+            ? idx % 2 === 0
+              ? 0x58ffb6
+              : 0xe63c2e
+            : 0xd9d4ca
+        );
+
+        const fadeIn = Math.min(1, u / 0.12);
+        const fadeOut = Math.pow(1 - u, 1.55);
+        const peakOpacity = active ? 0.48 : 0.32;
+        mat.opacity = peakOpacity * fadeIn * fadeOut;
+      }
     }
 
     // Update Placed Holy Water Bowls (Evidence: holy_water_boil) — wait 10-17s!
