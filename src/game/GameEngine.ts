@@ -1,0 +1,911 @@
+import * as THREE from 'three';
+import { AudioManager } from './AudioManager';
+import { GhostController } from './GhostController';
+import {
+  EVIDENCES,
+  getEvidenceById,
+  getGhostById,
+  getRoomAt,
+  GHOSTS,
+  TOOL_ORDER,
+} from './ghostData';
+import { OccultToolsManager } from './OccultTools';
+import type {
+  EvidenceId,
+  GhostId,
+  MultiplayerReadyGameState,
+  RoomId,
+  ToolId,
+} from './types';
+import { WorldBuilder, type WorldHandles } from './WorldBuilder';
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private clock = new THREE.Clock();
+
+  private audio = new AudioManager();
+  private worldBuilder = new WorldBuilder();
+  private world!: WorldHandles;
+  private tools: OccultToolsManager;
+  private ghostCtrl: GhostController;
+
+  // Player state (Local player #1, ready for up to 4 players in GameState)
+  private playerPos = new THREE.Vector3(0, 1.65, 13.8);
+  private yaw = 0;
+  private pitch = 0;
+  private sanity = 100;
+  private playerRoom: RoomId = 'yard';
+  private stepTimer = 0;
+  private mirrorHeldRight = false;
+  private mirrorToggleTool = false;
+
+  // Input
+  private keys = new Set<string>();
+  private pointerLocked = false;
+  private raycaster = new THREE.Raycaster();
+  private screenCenter = new THREE.Vector2(0, 0);
+  private currentInteractTarget: {
+    type: 'door' | 'friend' | 'submit_table';
+    id?: string;
+    prompt: string;
+  } | null = null;
+
+  // Serializable multiplayer-ready state
+  private state: MultiplayerReadyGameState;
+  private assetsReady = false;
+
+  // DOM References
+  private elTitle = document.getElementById('title-screen')!;
+  private elHud = document.getElementById('hud')!;
+  private elPause = document.getElementById('pause-overlay')!;
+  private elJournal = document.getElementById('journal-overlay')!;
+  private elResult = document.getElementById('result-overlay')!;
+  private elLoading = document.getElementById('loading-status')!;
+  private elRoomName = document.getElementById('room-name')!;
+  private elRoomDot = document.getElementById('room-dot')!;
+  private elObjective = document.getElementById('objective-hint')!;
+  private elSanityVal = document.getElementById('sanity-value')!;
+  private elSanityFill = document.getElementById('sanity-fill')!;
+  private elClock = document.getElementById('clock-display')!;
+  private elPrompt = document.getElementById('interact-prompt')!;
+  private elToastFeed = document.getElementById('toast-feed')!;
+  private elMirrorOverlay = document.getElementById('mirror-overlay')!;
+  private elHuntOverlay = document.getElementById('hunt-overlay')!;
+  private elDamageFlash = document.getElementById('damage-flash')!;
+  private elEvidenceList = document.getElementById('evidence-checklist')!;
+  private elGhostCards = document.getElementById('ghost-cards-list')!;
+  private elEventLog = document.getElementById('event-log-list')!;
+  private elSelectedGhost = document.getElementById('selected-ghost-label')!;
+  private elSubmitVerdict = document.getElementById('btn-submit-verdict') as HTMLButtonElement;
+  private elStartBtn = document.getElementById('btn-start-game') as HTMLButtonElement;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      70,
+      window.innerWidth / window.innerHeight,
+      0.08,
+      90
+    );
+    this.scene.add(this.camera);
+
+    this.tools = new OccultToolsManager(this.scene, this.camera);
+    this.ghostCtrl = new GhostController(this.scene);
+
+    this.state = this.createInitialState();
+    this.bindUI();
+    this.bindInputs();
+    this.renderJournalUI();
+  }
+
+  private createInitialState(): MultiplayerReadyGameState {
+    const picked = GHOSTS[Math.floor(Math.random() * GHOSTS.length)];
+    return {
+      sessionId: `night-${Date.now()}`,
+      maxPlayers: 4,
+      phase: 'title',
+      elapsedSeconds: 0,
+      ghostId: picked.id,
+      hauntedRoom: 'hall',
+      isHunting: false,
+      players: {
+        local: {
+          id: 'local',
+          name: 'ผู้ล่าท้าผี #1',
+          isLocal: true,
+          x: 0,
+          y: 1.65,
+          z: 13.8,
+          yaw: 0,
+          sanity: 100,
+          alive: true,
+          currentRoom: 'yard',
+          activeTool: 'lantern',
+          lanternLit: true,
+          isUsingMirror: false,
+        },
+      },
+      checkedEvidence: {
+        incense_spiral: false,
+        holy_water_boil: false,
+        powder_prints: false,
+        mirror_vision: false,
+        flame_blue: false,
+        poltergeist: false,
+      },
+      selectedGhostGuess: null,
+      discoveredEvents: [],
+    };
+  }
+
+  public async boot(): Promise<void> {
+    this.elStartBtn.disabled = true;
+    this.world = await this.worldBuilder.build(this.scene, (msg) => {
+      this.elLoading.textContent = msg;
+    });
+    this.elLoading.textContent = 'กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...';
+    await this.tools.loadRealLanternModel();
+    await this.startNewNight(false);
+
+    this.assetsReady = true;
+    this.elLoading.textContent = 'เรือนร้างพร้อมแล้ว — คลิกเพื่อเริ่มคืนล่าท้าผี';
+    this.elStartBtn.disabled = false;
+
+    this.animate();
+  }
+
+  public async startNewNight(enterPlaying = true): Promise<void> {
+    this.state = this.createInitialState();
+    this.playerPos.set(0, 1.65, 13.8);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.sanity = 100;
+    this.playerRoom = 'yard';
+    this.mirrorHeldRight = false;
+    this.mirrorToggleTool = false;
+
+    // Close all doors for a fresh night
+    for (const d of this.world.doors) {
+      d.isOpen = false;
+      d.currentAngle = d.closedAngle;
+      d.pivot.rotation.y = d.closedAngle;
+    }
+
+    this.tools.resetAll();
+    const ghostDef = getGhostById(this.state.ghostId);
+    await this.ghostCtrl.spawnForNight(ghostDef);
+    this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
+
+    this.elHuntOverlay.classList.remove('active');
+    this.elMirrorOverlay.classList.remove('active');
+    this.updateHotbarUI();
+    this.renderJournalUI();
+    this.renderEventLog();
+
+    if (enterPlaying) {
+      this.setPhase('playing');
+      this.lockPointer();
+      this.showToast('คืนวันโกนเริ่มขึ้นแล้ว... เข้าไปสืบหาหลักฐาน 3 อย่างในบ้านไม้ร้าง!', false);
+    }
+  }
+
+  private setPhase(phase: MultiplayerReadyGameState['phase']): void {
+    this.state.phase = phase;
+    this.elTitle.classList.toggle('hidden', phase !== 'title');
+    this.elHud.classList.toggle('hidden', phase !== 'playing');
+    this.elPause.classList.toggle('hidden', phase !== 'paused');
+    this.elJournal.classList.toggle('hidden', phase !== 'journal');
+    this.elResult.classList.toggle('hidden', phase !== 'ended');
+
+    if (phase !== 'playing') {
+      this.mirrorHeldRight = false;
+      this.elMirrorOverlay.classList.remove('active');
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+    }
+  }
+
+  private lockPointer(): void {
+    try {
+      this.canvas.requestPointerLock();
+    } catch {
+      // Headless or browser restriction fallback
+    }
+  }
+
+  private bindUI(): void {
+    this.elStartBtn.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      await this.audio.init();
+      this.setPhase('playing');
+      this.lockPointer();
+      this.showToast('ก้าวเข้าสู่บ้านไม้ร้าง... ลองแวะคุยเพื่อนหน้าศาลหรือเข้าไปข้างในได้เลย', false);
+    });
+
+    document.getElementById('btn-toggle-guide')!.addEventListener('click', () => {
+      document.getElementById('guide-drawer')!.classList.toggle('hidden');
+    });
+
+    document.getElementById('btn-resume')!.addEventListener('click', () => {
+      this.setPhase('playing');
+      this.lockPointer();
+    });
+
+    document.getElementById('btn-pause-journal')!.addEventListener('click', () => {
+      this.openJournal();
+    });
+
+    document.getElementById('btn-restart-pause')!.addEventListener('click', () => {
+      void this.startNewNight(true);
+    });
+
+    document.getElementById('btn-hud-journal')!.addEventListener('click', () => {
+      this.openJournal();
+    });
+
+    document.getElementById('btn-close-journal')!.addEventListener('click', () => {
+      this.closeJournal();
+    });
+
+    const muteBtn = document.getElementById('btn-mute')!;
+    muteBtn.addEventListener('click', () => {
+      const muted = this.audio.toggleMute();
+      muteBtn.textContent = muted ? 'เสียง: ปิด' : 'เสียง: เปิด';
+    });
+
+    this.elSubmitVerdict.addEventListener('click', () => {
+      if (!this.state.selectedGhostGuess) return;
+      this.finishInvestigation(false);
+    });
+
+    document.getElementById('btn-play-again')!.addEventListener('click', () => {
+      void this.startNewNight(true);
+    });
+
+    // Hotbar slot click support
+    document.querySelectorAll<HTMLElement>('.hotbar-slot').forEach((slotEl) => {
+      slotEl.addEventListener('click', () => {
+        const idx = Number(slotEl.dataset.slot);
+        if (!Number.isNaN(idx) && TOOL_ORDER[idx]) {
+          this.selectTool(TOOL_ORDER[idx]);
+        }
+      });
+    });
+
+    // Click canvas to re-acquire pointer lock during gameplay
+    this.canvas.addEventListener('click', () => {
+      if (this.state.phase === 'playing' && !this.pointerLocked) {
+        this.lockPointer();
+      }
+    });
+  }
+
+  private bindInputs(): void {
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.canvas;
+      if (!this.pointerLocked && this.state.phase === 'playing') {
+        this.setPhase('paused');
+      }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (this.state.phase !== 'playing' || !this.pointerLocked) return;
+      const sens = 0.0022;
+      this.yaw -= e.movementX * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.25, 1.25);
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (this.state.phase !== 'playing') return;
+      if (!this.pointerLocked || e.target !== this.canvas) return;
+      if (e.button === 0) {
+        this.useActiveTool();
+      } else if (e.button === 2) {
+        this.mirrorHeldRight = true;
+      }
+    });
+
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === 2) {
+        this.mirrorHeldRight = false;
+      }
+    });
+
+    document.addEventListener('contextmenu', (e) => {
+      if (this.state.phase === 'playing') e.preventDefault();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      this.keys.add(e.code);
+
+      if (e.code === 'KeyJ' || e.code === 'Tab') {
+        if (this.state.phase === 'playing') {
+          e.preventDefault();
+          this.openJournal();
+        } else if (this.state.phase === 'journal') {
+          e.preventDefault();
+          this.closeJournal();
+        }
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (this.state.phase === 'journal') {
+          this.closeJournal();
+        } else if (this.state.phase === 'paused') {
+          this.setPhase('playing');
+          this.lockPointer();
+        }
+        return;
+      }
+
+      if (this.state.phase !== 'playing') return;
+
+      if (e.code.startsWith('Digit')) {
+        const num = Number(e.code.replace('Digit', ''));
+        if (num >= 1 && num <= 6) {
+          this.selectTool(TOOL_ORDER[num - 1]);
+        }
+      } else if (e.code === 'KeyE') {
+        this.handleInteract();
+      } else if (e.code === 'KeyF') {
+        this.useActiveTool();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+  }
+
+  private selectTool(tool: ToolId): void {
+    this.tools.setActiveTool(tool);
+    if (tool !== 'mirror') {
+      this.mirrorToggleTool = false;
+    }
+    this.updateHotbarUI();
+  }
+
+  private useActiveTool(): void {
+    const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const placePos = this.playerPos.clone().addScaledVector(forward, 1.15);
+    const targetRoom = getRoomAt(placePos.x, placePos.z).id;
+
+    switch (this.tools.activeTool) {
+      case 'lantern': {
+        this.tools.lanternLit = !this.tools.lanternLit;
+        this.audio.playRitualChime();
+        this.showToast(this.tools.lanternLit ? 'จุดไฟตะเกียงน้ำมันแล้ว' : 'ดับไฟตะเกียง (ระวังความมืด!)', false);
+        break;
+      }
+      case 'incense': {
+        if (this.tools.placeIncense(placePos, targetRoom)) {
+          this.audio.playRitualChime();
+          this.showToast('ปักธูป 3 ดอกลงพื้นแล้ว — สังเกตควันและปลายธูปให้ดี', false);
+        } else {
+          this.showToast('ธูปหมดแล้ว!', false);
+        }
+        break;
+      }
+      case 'holy_water': {
+        if (this.tools.placeHolyWater(placePos, targetRoom)) {
+          this.audio.playRitualChime();
+          this.showToast('วางขันน้ำมนต์แล้ว — คอยดูว่าน้ำเดือดหรือเปลี่ยนสีหรือไม่', false);
+        } else {
+          this.showToast('ไม่มีขันน้ำมนต์เหลือแล้ว!', false);
+        }
+        break;
+      }
+      case 'powder': {
+        if (this.tools.placePowder(placePos, targetRoom)) {
+          this.audio.playRitualChime();
+          this.showToast('โรยแป้งฝุ่นและข้าวสารเสกไว้บนพื้นแล้ว', false);
+        } else {
+          this.showToast('แป้งและข้าวสารเสกหมดแล้ว!', false);
+        }
+        break;
+      }
+      case 'mirror': {
+        this.mirrorToggleTool = !this.mirrorToggleTool;
+        this.audio.playRitualChime();
+        break;
+      }
+      case 'yant': {
+        if (this.ghostCtrl.isHunting && this.tools.counts.yant > 0) {
+          this.tools.counts.yant--;
+          this.ghostCtrl.repelHunt(this.audio);
+          this.elHuntOverlay.classList.remove('active');
+          this.showToast('คุณชูผ้ายันต์ท่องคาถา! วิญญาณร้ายกรีดร้องและถอยหนีไป!', false);
+          this.addLog('ใช้ผ้ายันต์ขับไล่ผีขณะออกล่าสำเร็จ');
+        } else if (this.tools.placeYant(placePos)) {
+          this.audio.playRitualChime();
+          this.showToast('วางผ้ายันต์ลงพื้นเพื่อกางเขตป้องกันอาถรรพ์แล้ว', false);
+        } else {
+          this.showToast('ผ้ายันต์หมดแล้ว!', false);
+        }
+        break;
+      }
+    }
+    this.updateHotbarUI();
+  }
+
+  private handleInteract(): void {
+    if (!this.currentInteractTarget) return;
+
+    if (this.currentInteractTarget.type === 'door' && this.currentInteractTarget.id) {
+      const door = this.world.doors.find((d) => d.id === this.currentInteractTarget?.id);
+      if (door) {
+        door.isOpen = !door.isOpen;
+        this.audio.play('door_creak', 0.72);
+      }
+    } else if (this.currentInteractTarget.type === 'friend' && this.currentInteractTarget.id) {
+      const friend = this.world.friends.find((f) => f.id === this.currentInteractTarget?.id);
+      if (friend) {
+        const line = friend.lines[friend.lineIndex % friend.lines.length];
+        friend.lineIndex++;
+        this.showToast(line, false);
+      }
+    } else if (this.currentInteractTarget.type === 'submit_table') {
+      this.openJournal();
+    }
+  }
+
+  private openJournal(): void {
+    this.renderJournalUI();
+    this.renderEventLog();
+    this.setPhase('journal');
+  }
+
+  private closeJournal(): void {
+    this.setPhase('playing');
+    this.lockPointer();
+  }
+
+  private renderJournalUI(): void {
+    this.elEvidenceList.innerHTML = '';
+    for (const ev of EVIDENCES) {
+      const checked = this.state.checkedEvidence[ev.id];
+      const label = document.createElement('label');
+      label.className = `evidence-item${checked ? ' checked' : ''}`;
+      label.innerHTML = `
+        <input type="checkbox" ${checked ? 'checked' : ''} data-ev="${ev.id}" />
+        <div>
+          <span class="evidence-title">${ev.name}</span>
+          <span class="evidence-desc">${ev.toolHint} — ${ev.description}</span>
+        </div>
+      `;
+      const input = label.querySelector('input')!;
+      input.addEventListener('change', () => {
+        this.state.checkedEvidence[ev.id] = input.checked;
+        this.renderJournalUI();
+      });
+      this.elEvidenceList.appendChild(label);
+    }
+
+    const activeChecked = (Object.keys(this.state.checkedEvidence) as EvidenceId[]).filter(
+      (k) => this.state.checkedEvidence[k]
+    );
+
+    this.elGhostCards.innerHTML = '';
+    for (const ghost of GHOSTS) {
+      const matchesAll = activeChecked.every((ev) => ghost.evidence.includes(ev));
+      const isSelected = this.state.selectedGhostGuess === ghost.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `ghost-card${isSelected ? ' selected' : ''}${!matchesAll ? ' eliminated' : ''}`;
+      card.innerHTML = `
+        <div class="ghost-card-name">${ghost.name}</div>
+        <div class="ghost-card-lore">${ghost.behaviorHint}</div>
+        <div class="ghost-tags">
+          ${ghost.evidence
+            .map((eid) => {
+              const eDef = getEvidenceById(eid);
+              const matched = this.state.checkedEvidence[eid];
+              return `<span class="ghost-tag${matched ? ' matched' : ''}">${eDef.shortName}</span>`;
+            })
+            .join('')}
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        this.state.selectedGhostGuess = ghost.id;
+        this.renderJournalUI();
+      });
+      this.elGhostCards.appendChild(card);
+    }
+
+    if (this.state.selectedGhostGuess) {
+      const g = getGhostById(this.state.selectedGhostGuess);
+      this.elSelectedGhost.textContent = g.name;
+      this.elSubmitVerdict.disabled = false;
+    } else {
+      this.elSelectedGhost.textContent = 'ยังไม่เลือก';
+      this.elSubmitVerdict.disabled = true;
+    }
+  }
+
+  private renderEventLog(): void {
+    if (this.state.discoveredEvents.length === 0) {
+      this.elEventLog.innerHTML = '<li>ยังไม่มีบันทึกเหตุการณ์... ลองเข้าไปในเรือนไม้แล้ววางของขลัง</li>';
+      return;
+    }
+    this.elEventLog.innerHTML = this.state.discoveredEvents
+      .slice(-8)
+      .reverse()
+      .map((item) => `<li>• ${item}</li>`)
+      .join('');
+  }
+
+  private addLog(entry: string): void {
+    const mins = Math.floor(this.state.elapsedSeconds / 60);
+    const secs = Math.floor(this.state.elapsedSeconds % 60);
+    const stamp = `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const full = `[${stamp}] ${entry}`;
+    if (!this.state.discoveredEvents.includes(full)) {
+      this.state.discoveredEvents.push(full);
+    }
+  }
+
+  private showToast(msg: string, spooky = false): void {
+    const el = document.createElement('div');
+    el.className = `toast-msg${spooky ? ' spooky' : ''}`;
+    el.textContent = msg;
+    this.elToastFeed.appendChild(el);
+    while (this.elToastFeed.children.length > 3) {
+      this.elToastFeed.removeChild(this.elToastFeed.firstChild!);
+    }
+    setTimeout(() => {
+      el.remove();
+    }, 5200);
+  }
+
+  private updateHotbarUI(): void {
+    const activeIdx = TOOL_ORDER.indexOf(this.tools.activeTool);
+    document.querySelectorAll<HTMLElement>('.hotbar-slot').forEach((el, idx) => {
+      el.classList.toggle('active', idx === activeIdx);
+    });
+    document.getElementById('slot-sub-0')!.textContent = this.tools.lanternLit ? 'ติดไฟ' : 'ไฟดับ';
+    document.getElementById('slot-sub-1')!.textContent = `เหลือ ${this.tools.counts.incense}`;
+    document.getElementById('slot-sub-2')!.textContent = `เหลือ ${this.tools.counts.holy_water}`;
+    document.getElementById('slot-sub-3')!.textContent = `เหลือ ${this.tools.counts.powder}`;
+    document.getElementById('slot-sub-4')!.textContent =
+      this.mirrorHeldRight || this.mirrorToggleTool ? 'กำลังส่อง' : 'ส่องวิญญาณ';
+    document.getElementById('slot-sub-5')!.textContent = `เหลือ ${this.tools.counts.yant}`;
+  }
+
+  private finishInvestigation(caughtByGhost: boolean): void {
+    const actualGhost = getGhostById(this.state.ghostId);
+    const guessedGhost = this.state.selectedGhostGuess
+      ? getGhostById(this.state.selectedGhostGuess)
+      : null;
+    const isCorrect = !caughtByGhost && guessedGhost?.id === actualGhost.id;
+
+    const badge = document.getElementById('result-badge')!;
+    const title = document.getElementById('result-title')!;
+    const summary = document.getElementById('result-summary')!;
+    const details = document.getElementById('result-details')!;
+
+    if (caughtByGhost) {
+      badge.textContent = 'ภารกิจล้มเหลว • ถูกอาถรรพ์กลืนกิน';
+      title.innerHTML = `คุณถูก <span style="white-space:nowrap">"${actualGhost.name}"</span> เล่นงาน!`;
+      summary.textContent =
+        'เพื่อนๆ หน้าศาลพระภูมิได้ยินเสียงกรีดร้องก่อนที่ไฟตะเกียงในบ้านจะดับมืดลงทั้งหมด...';
+    } else if (isCorrect) {
+      badge.textContent = 'ภารกิจสำเร็จ • ล่าท้าผีรอดปลอดภัย';
+      title.innerHTML = `ระบุตัวตน <span style="white-space:nowrap">"${actualGhost.name}"</span> ถูกต้อง!`;
+      summary.textContent =
+        'คุณและเพื่อนๆ รีบพากันวิ่งหนีออกจากเรือนไม้ร้างได้ทันก่อนรุ่งสาง พร้อมหลักฐานอาถรรพ์ครบถ้วน!';
+    } else {
+      badge.textContent = 'ระบุชนิดผีผิดพลาด';
+      title.innerHTML = `คำตอบยังไม่ถูก — ความจริงคือ <span style="white-space:nowrap">"${actualGhost.name}"</span>`;
+      summary.textContent = `คุณทายว่าเป็น "${guessedGhost?.name ?? 'ไม่ได้เลือก'}" แต่ดวงวิญญาณที่สิงอยู่ในบ้านหลังนี้แท้จริงแล้วคือ ${actualGhost.name}`;
+    }
+
+    const evNames = actualGhost.evidence.map((id) => getEvidenceById(id).name).join(' • ');
+    const mins = Math.floor(this.state.elapsedSeconds / 60);
+    const secs = Math.floor(this.state.elapsedSeconds % 60);
+
+    details.innerHTML = `
+      <div><strong>ชนิดผีที่แท้จริง:</strong> ${actualGhost.name} (${actualGhost.title})</div>
+      <div><strong>ห้องที่ผีสิงอยู่:</strong> ${this.ghostCtrl.hauntedRoom.name}</div>
+      <div><strong>หลักฐานทั้ง 3 อย่าง:</strong> ${evNames}</div>
+      <div><strong>เวลาที่ใช้:</strong> ${mins} นาที ${secs} วินาที • <strong>ขวัญคงเหลือ:</strong> ${Math.round(this.sanity)}%</div>
+    `;
+
+    this.setPhase('ended');
+  }
+
+  private checkCollision(nx: number, nz: number): boolean {
+    const r = 0.34;
+    for (const box of this.world.colliders) {
+      // Skip open door colliders
+      if (box.id && box.id.startsWith('door-')) {
+        const doorId = box.id.replace('door-', '');
+        const door = this.world.doors.find((d) => d.id === doorId);
+        if (door && door.isOpen) continue;
+      }
+      if (nx + r > box.minX && nx - r < box.maxX && nz + r > box.minZ && nz - r < box.maxZ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updatePlayer(dt: number, time: number): boolean {
+    // Optional keyboard look fallback (ArrowLeft / ArrowRight)
+    const turnSpeed = 1.9;
+    if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
+    if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
+
+    let moveF = 0;
+    let moveR = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveF += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveF -= 1;
+    if (this.keys.has('KeyD')) moveR += 1;
+    if (this.keys.has('KeyA')) moveR -= 1;
+
+    const isMoving = moveF !== 0 || moveR !== 0;
+    const isUsingMirror = this.mirrorHeldRight || (this.tools.activeTool === 'mirror' && this.mirrorToggleTool);
+
+    if (isMoving) {
+      const sprinting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !isUsingMirror;
+      const speed = isUsingMirror ? 1.85 : sprinting ? 4.4 : 2.95;
+      const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const dir = new THREE.Vector3()
+        .addScaledVector(fwd, moveF)
+        .addScaledVector(right, moveR)
+        .normalize();
+
+      const nextX = this.playerPos.x + dir.x * speed * dt;
+      if (!this.checkCollision(nextX, this.playerPos.z)) {
+        this.playerPos.x = nextX;
+      }
+      const nextZ = this.playerPos.z + dir.z * speed * dt;
+      if (!this.checkCollision(this.playerPos.x, nextZ)) {
+        this.playerPos.z = nextZ;
+      }
+
+      this.stepTimer -= dt * (sprinting ? 1.45 : 1.0);
+      if (this.stepTimer <= 0) {
+        this.stepTimer = 0.52;
+        if (this.playerRoom !== 'yard') {
+          this.audio.play(Math.random() > 0.45 ? 'footstep' : 'floor_creak_2', 0.28, 0.9 + Math.random() * 0.2);
+        }
+      }
+    }
+
+    // Room detection
+    const room = getRoomAt(this.playerPos.x, this.playerPos.z);
+    if (room.id !== this.playerRoom) {
+      this.playerRoom = room.id;
+      this.elRoomName.textContent = room.name;
+      this.elRoomDot.classList.toggle('danger', !room.safe);
+    }
+
+    // Sanity (ขวัญ) drain inside house / faster in darkness or using mirror
+    if (room.safe) {
+      this.sanity = Math.min(100, this.sanity + dt * 1.4);
+    } else {
+      let drain = this.tools.lanternLit ? 0.52 : 1.45;
+      if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.45;
+      if (isUsingMirror) drain += 1.5;
+      this.sanity = Math.max(0, this.sanity - drain * dt);
+    }
+
+    // Update camera position + subtle "ก้มมองลอดหว่างขา" dip/roll when using mirror!
+    const bob = isMoving ? Math.sin(time * 8.5) * 0.045 : 0;
+    const targetEyeY = isUsingMirror ? 1.18 : 1.65;
+    this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, targetEyeY, Math.min(1, dt * 8));
+    this.camera.position.set(this.playerPos.x, this.playerPos.y + bob, this.playerPos.z);
+
+    const euler = new THREE.Euler(
+      this.pitch,
+      this.yaw,
+      isUsingMirror ? Math.sin(time * 2.2) * 0.04 : 0,
+      'YXZ'
+    );
+    this.camera.quaternion.setFromEuler(euler);
+
+    // Mirror overlay visual
+    this.elMirrorOverlay.classList.toggle('active', isUsingMirror);
+
+    // Sync serializable local player state
+    const lp = this.state.players.local;
+    lp.x = this.playerPos.x;
+    lp.y = this.playerPos.y;
+    lp.z = this.playerPos.z;
+    lp.yaw = this.yaw;
+    lp.sanity = this.sanity;
+    lp.currentRoom = this.playerRoom;
+    lp.activeTool = this.tools.activeTool;
+    lp.lanternLit = this.tools.lanternLit;
+    lp.isUsingMirror = isUsingMirror;
+
+    return isMoving;
+  }
+
+  private updateDoors(dt: number): void {
+    for (const door of this.world.doors) {
+      const target = door.isOpen ? door.openAngle : door.closedAngle;
+      door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, target, Math.min(1, dt * 7));
+      door.pivot.rotation.y = door.currentAngle;
+    }
+  }
+
+  private updateInteractRaycast(): void {
+    this.raycaster.setFromCamera(this.screenCenter, this.camera);
+    this.raycaster.far = 3.2;
+
+    const interactables: THREE.Object3D[] = [
+      ...this.world.doors.map((d) => d.mesh),
+      ...this.world.friends.map((f) => f.group),
+    ];
+
+    // Also check proximity to camp submit table
+    const distTable = Math.hypot(
+      this.playerPos.x - this.world.submitTablePos.x,
+      this.playerPos.z - this.world.submitTablePos.z
+    );
+    if (distTable < 2.6) {
+      this.currentInteractTarget = {
+        type: 'submit_table',
+        prompt: '[E] เปิดสมุดบันทึก / ส่งคำตอบชนิดผีที่จุดรวมพล',
+      };
+      this.elPrompt.textContent = this.currentInteractTarget.prompt;
+      this.elPrompt.classList.remove('hidden');
+      return;
+    }
+
+    const hits = this.raycaster.intersectObjects(interactables, true);
+    if (hits.length > 0) {
+      const ud = hits[0].object.userData;
+      if (ud.interactType === 'door') {
+        const door = this.world.doors.find((d) => d.id === ud.doorId);
+        if (door) {
+          this.currentInteractTarget = {
+            type: 'door',
+            id: door.id,
+            prompt: `[E] ${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`,
+          };
+          this.elPrompt.textContent = this.currentInteractTarget.prompt;
+          this.elPrompt.classList.remove('hidden');
+          return;
+        }
+      } else if (ud.interactType === 'friend') {
+        const friend = this.world.friends.find((f) => f.id === ud.friendId);
+        if (friend) {
+          this.currentInteractTarget = {
+            type: 'friend',
+            id: friend.id,
+            prompt: `[E] คุยกับ ${friend.name} (${friend.role})`,
+          };
+          this.elPrompt.textContent = this.currentInteractTarget.prompt;
+          this.elPrompt.classList.remove('hidden');
+          return;
+        }
+      }
+    }
+
+    this.currentInteractTarget = null;
+    this.elPrompt.classList.add('hidden');
+  }
+
+  private updateHudCounters(): void {
+    const s = Math.round(this.sanity);
+    this.elSanityVal.textContent = `${s}%`;
+    this.elSanityFill.style.width = `${s}%`;
+
+    const mins = Math.floor(this.state.elapsedSeconds / 60);
+    const secs = Math.floor(this.state.elapsedSeconds % 60);
+    this.elClock.textContent = `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} น.`;
+
+    const checkedCount = Object.values(this.state.checkedEvidence).filter(Boolean).length;
+    if (this.ghostCtrl.isHunting) {
+      this.elObjective.textContent = 'ผีกำลังออกล่า! วิ่งออกลานศาลพระภูมิ หรือกด [6] ใช้ผ้ายันต์!';
+    } else if (checkedCount >= 3) {
+      this.elObjective.textContent = 'จดหลักฐานครบแล้ว! เปิดสมุด [J] หรือกลับโต๊ะหน้าศาลเพื่อระบุชื่อผี';
+    } else {
+      this.elObjective.textContent = `ตามหาห้องผีสิง วางของขลังสืบหลักฐาน (${checkedCount}/3) แล้วจดลงสมุด [J]`;
+    }
+  }
+
+  public getStateSnapshot(): MultiplayerReadyGameState {
+    return structuredClone(this.state);
+  }
+
+  private animate = (): void => {
+    requestAnimationFrame(this.animate);
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const time = this.clock.elapsedTime;
+
+    if (this.state.phase === 'title') {
+      // Slow moody cinematic orbit looking at the haunted Thai house & spirit house
+      this.camera.position.set(
+        Math.sin(time * 0.14) * 5.2,
+        2.6 + Math.sin(time * 0.25) * 0.2,
+        15.2 + Math.cos(time * 0.14) * 1.5
+      );
+      this.camera.lookAt(0, 1.8, 1.5);
+    } else if (this.state.phase === 'playing') {
+      this.state.elapsedSeconds += dt;
+      const isMoving = this.updatePlayer(dt, time);
+      this.updateDoors(dt);
+      this.updateInteractRaycast();
+
+      const isUsingMirror = this.state.players.local.isUsingMirror;
+      this.tools.update(
+        dt,
+        time,
+        this.ghostCtrl.ghost,
+        this.ghostCtrl.hauntedRoom.id,
+        this.playerRoom,
+        this.ghostCtrl.root.position,
+        this.ghostCtrl.isHunting,
+        isMoving,
+        (msg, logEntry) => {
+          this.audio.play('energy_pulse', 0.65);
+          this.showToast(msg, true);
+          this.addLog(logEntry);
+        }
+      );
+
+      this.ghostCtrl.update(
+        dt,
+        time,
+        this.playerPos,
+        this.playerRoom,
+        this.sanity,
+        isUsingMirror,
+        this.world,
+        this.tools,
+        this.audio,
+        {
+          onToast: (m, sp) => this.showToast(m, sp),
+          onLog: (entry) => this.addLog(entry),
+          onSanityDrop: (amt) => {
+            this.sanity = Math.max(0, this.sanity - amt);
+            this.elDamageFlash.classList.add('flash');
+            setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
+          },
+          onPlayerCaught: () => {
+            this.elDamageFlash.classList.add('flash');
+            setTimeout(() => this.elDamageFlash.classList.remove('flash'), 500);
+            this.finishInvestigation(true);
+          },
+          onHuntStateChange: (hunting) => {
+            this.state.isHunting = hunting;
+            this.elHuntOverlay.classList.toggle('active', hunting);
+          },
+        }
+      );
+
+      this.audio.updateAmbience(
+        dt,
+        this.playerRoom === 'yard',
+        this.sanity,
+        this.ghostCtrl.isHunting
+      );
+      this.updateHotbarUI();
+      this.updateHudCounters();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+}

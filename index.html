@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>เรือนอาถรรพ์ — ล่าท้าผีบ้านไม้เก่า (3D Thai Horror)</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2316110e'/%3E%3Cpath d='M32 10c6 10 12 16 12 24a12 12 0 1 1-24 0c0-8 6-14 12-24z' fill='%23e2a24a'/%3E%3Cpath d='M32 22c3 5 6 8 6 12a6 6 0 1 1-12 0c0-4 3-7 6-12z' fill='%23fff1c9'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="เกม 3D ล่าท้าผีบ้านไม้ไทยโบราณสไตล์วัยรุ่น ใช้ของขลังและพิธีกรรมความเชื่อไทยเพื่อสืบหาชนิดผีโดยไม่พึ่งเทคโนโลยี"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Charm:wght@400;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Atmospheric Overlays -->
+    <div id="vignette-overlay"></div>
+    <div id="mirror-overlay">
+      <div class="mirror-frame">
+        <div class="mirror-label">มองผ่านกระจกโบราณ / ลอดหว่างขา</div>
+      </div>
+    </div>
+    <div id="hunt-overlay"></div>
+    <div id="damage-flash"></div>
+
+    <!-- Title / Start Screen -->
+    <section id="title-screen" class="screen-overlay active">
+      <div class="title-panel">
+        <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
+        <h1 class="game-title">เรือนอาถรรพ์</h1>
+        <p class="title-subtitle">
+          คุณกับเพื่อนวัยรุ่นแอบเข้ามาลองของที่บ้านไม้ร้างกลางดึกโดย<strong>ไม่พึ่งเครื่องมือไฮเทค</strong>
+          — ใช้เพียงตะเกียง ธูป ขันน้ำมนต์ แป้งข้าวสารเสก กระจกโบราณ และผ้ายันต์
+          เพื่อสืบให้ได้ว่าดวงวิญญาณในบ้านหลังนี้คือ<strong>ผีตนใด</strong> ก่อนที่ขวัญจะแตกสลาย
+        </p>
+
+        <div class="squad-row" id="squad-slots">
+          <div class="squad-slot filled">
+            <span class="slot-role">หัวหน้าแก๊ง (คุณ)</span>
+            <span class="slot-name">ผู้ล่าท้าผี #1</span>
+          </div>
+          <div class="squad-slot npc">
+            <span class="slot-role">เฝ้าศาลหน้าบ้าน</span>
+            <span class="slot-name">น้ำฟ้า (NPC)</span>
+          </div>
+          <div class="squad-slot npc">
+            <span class="slot-role">เฝ้าของขลัง</span>
+            <span class="slot-name">บาส (NPC)</span>
+          </div>
+          <div class="squad-slot npc">
+            <span class="slot-role">ดูต้นทาง</span>
+            <span class="slot-name">มายด์ (NPC)</span>
+          </div>
+        </div>
+        <p class="coop-note">โหมดเล่นคนเดียว (โครงสร้างพร้อมรองรับ Co-op สูงสุด 4 คนในอนาคต)</p>
+
+        <div class="title-actions">
+          <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
+          <button id="btn-toggle-guide" class="btn-ghost">คู่มือของขลัง & การบังคับ</button>
+        </div>
+
+        <div id="loading-status" class="loading-status">กำลังเตรียมเรือนร้างและของขลัง...</div>
+
+        <div id="guide-drawer" class="guide-drawer hidden">
+          <div class="guide-grid">
+            <div>
+              <h3>การบังคับ</h3>
+              <ul>
+                <li><kbd>W A S D</kbd> เดินสำรวจ / <kbd>Shift</kbd> วิ่งหนี</li>
+                <li><kbd>เมาส์</kbd> หันมองรอบตัว</li>
+                <li><kbd>1 – 6</kbd> เลือกของขลังในมือ</li>
+                <li><kbd>คลิกซ้าย</kbd> หรือ <kbd>F</kbd> ใช้งาน / วางของขลัง</li>
+                <li><kbd>คลิกขวาค้าง</kbd> ส่องกระจก / ก้มมองลอดหว่างขา</li>
+                <li><kbd>E</kbd> เปิด-ปิดประตู / คุยเพื่อน / ส่งคำตอบที่โต๊ะหน้าศาล</li>
+                <li><kbd>J</kbd> หรือ <kbd>Tab</kbd> เปิดสมุดบันทึกหมอผี</li>
+              </ul>
+            </div>
+            <div>
+              <h3>วิธีระบุชนิดผี</h3>
+              <ul>
+                <li>ผีแต่ละตนมี<strong>หลักฐานอาถรรพ์ 3 อย่าง</strong>ไม่ซ้ำกัน</li>
+                <li>สังเกต<strong>ห้องที่ผีสิงอยู่</strong> แล้วนำธูป ขันน้ำมนต์ แป้ง และกระจกไปทดลอง</li>
+                <li>เปิดสมุด (<kbd>J</kbd>) เพื่อติ๊กหลักฐาน ตัดช้อยส์ และเลือกชื่อผี</li>
+                <li>เดินกลับมาที่<strong>โต๊ะจุดรวมพลหน้าศาลพระภูมิ</strong> กด <kbd>E</kbd> เพื่อสรุปผล!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <div class="room-indicator">
+          <span class="room-dot" id="room-dot"></span>
+          <span id="room-name">ลานหน้าบ้าน (เขตปลอดภัย)</span>
+        </div>
+        <div class="objective-hint" id="objective-hint">
+          เข้าไปสำรวจในเรือนไม้ หาหลักฐาน 3 อย่าง แล้วจดลงสมุด [J]
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="sanity-box">
+          <div class="sanity-header">
+            <span>ขวัญ / สติ</span>
+            <span id="sanity-value">100%</span>
+          </div>
+          <div class="sanity-bar-track">
+            <div class="sanity-bar-fill" id="sanity-fill"></div>
+          </div>
+        </div>
+        <div class="hud-meta">
+          <span id="clock-display">00:00 น.</span>
+          <button id="btn-hud-journal" class="hud-mini-btn" title="เปิดสมุดบันทึก (J)">สมุดบันทึก [J]</button>
+          <button id="btn-mute" class="hud-mini-btn" title="เปิด/ปิดเสียง">เสียง: เปิด</button>
+        </div>
+      </div>
+
+      <!-- Center crosshair + interact prompt -->
+      <div id="crosshair"></div>
+      <div id="interact-prompt" class="hidden"></div>
+      <div id="toast-feed"></div>
+
+      <!-- Bottom occult hotbar -->
+      <div class="hotbar" id="hotbar">
+        <div class="hotbar-slot active" data-slot="0">
+          <span class="slot-key">1</span>
+          <span class="slot-icon">🏮</span>
+          <span class="slot-label">ตะเกียง</span>
+          <span class="slot-sub" id="slot-sub-0">ติดไฟ</span>
+        </div>
+        <div class="hotbar-slot" data-slot="1">
+          <span class="slot-key">2</span>
+          <span class="slot-icon">🥢</span>
+          <span class="slot-label">ธูป 3 ดอก</span>
+          <span class="slot-sub" id="slot-sub-1">เหลือ 3</span>
+        </div>
+        <div class="hotbar-slot" data-slot="2">
+          <span class="slot-key">3</span>
+          <span class="slot-icon">🥣</span>
+          <span class="slot-label">ขันน้ำมนต์</span>
+          <span class="slot-sub" id="slot-sub-2">เหลือ 2</span>
+        </div>
+        <div class="hotbar-slot" data-slot="3">
+          <span class="slot-key">4</span>
+          <span class="slot-icon">🍚</span>
+          <span class="slot-label">แป้ง/ข้าวสาร</span>
+          <span class="slot-sub" id="slot-sub-3">เหลือ 3</span>
+        </div>
+        <div class="hotbar-slot" data-slot="4">
+          <span class="slot-key">5</span>
+          <span class="slot-icon">🪞</span>
+          <span class="slot-label">กระจกโบราณ</span>
+          <span class="slot-sub" id="slot-sub-4">ส่องวิญญาณ</span>
+        </div>
+        <div class="hotbar-slot" data-slot="5">
+          <span class="slot-key">6</span>
+          <span class="slot-icon">📜</span>
+          <span class="slot-label">ผ้ายันต์</span>
+          <span class="slot-sub" id="slot-sub-5">เหลือ 2</span>
+        </div>
+      </div>
+
+      <div class="hud-controls-tip">
+        <span>[WASD] เดิน</span>
+        <span>[E] โต้ตอบ/ประตู</span>
+        <span>[คลิกซ้าย/F] ใช้ของขลัง</span>
+        <span>[คลิกขวาค้าง] มองลอดหว่างขา</span>
+        <span>[J] สมุดบันทึก</span>
+        <span>[ESC] หยุดพัก</span>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="screen-overlay hidden">
+      <div class="modal-card compact">
+        <h2>พักหายใจชั่วครู่</h2>
+        <p>คลิกปุ่มด้านล่างเพื่อกลับเข้าสู่บ้านไม้ร้าง หรือเปิดสมุดบันทึก</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn-primary">เล่นต่อ</button>
+          <button id="btn-pause-journal" class="btn-secondary">เปิดสมุดบันทึก</button>
+          <button id="btn-restart-pause" class="btn-ghost">เริ่มคืนใหม่ (สุ่มผีใหม่)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ghost Hunter's Journal Modal -->
+    <div id="journal-overlay" class="screen-overlay hidden">
+      <div class="journal-book">
+        <div class="journal-page left-page">
+          <div class="journal-header">
+            <h2>สมุดบันทึกล่าท้าผี</h2>
+            <span class="journal-date">คืนวันโกน • บ้านไม้ท้ายสวน</span>
+          </div>
+
+          <h3 class="section-heading">1. ติ๊กหลักฐานอาถรรพ์ที่พบ</h3>
+          <div id="evidence-checklist" class="evidence-list"></div>
+
+          <h3 class="section-heading">บันทึกเหตุการณ์ในเรือน</h3>
+          <ul id="event-log-list" class="event-log-list">
+            <li>ยังไม่มีบันทึกเหตุการณ์...</li>
+          </ul>
+        </div>
+
+        <div class="journal-page right-page">
+          <div class="journal-header">
+            <h2>ทำเนียบผีไทย</h2>
+            <button id="btn-close-journal" class="btn-close" aria-label="ปิดสมุด">✕ ปิด [J]</button>
+          </div>
+
+          <p class="deduction-hint" id="deduction-hint">
+            ติ๊กหลักฐานทางซ้ายเพื่อตัดช้อยส์ แล้วคลิกเลือกชื่อผีที่คุณมั่นใจ
+          </p>
+
+          <div id="ghost-cards-list" class="ghost-cards"></div>
+
+          <div class="journal-submit-bar">
+            <div class="selected-verdict">
+              คำตอบที่เลือก: <strong id="selected-ghost-label">ยังไม่เลือก</strong>
+            </div>
+            <button id="btn-submit-verdict" class="btn-primary" disabled>
+              ยืนยันคำตอบและจบการล่าท้าผี
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- End / Result Modal -->
+    <div id="result-overlay" class="screen-overlay hidden">
+      <div class="modal-card result-card">
+        <p class="result-badge" id="result-badge">สรุปผลคืนล่าท้าผี</p>
+        <h2 id="result-title">ระบุตัวตนผีสำเร็จ!</h2>
+        <p id="result-summary" class="result-summary"></p>
+        <div id="result-details" class="result-details"></div>
+        <div class="modal-actions">
+          <button id="btn-play-again" class="btn-primary">ล่าท้าผีคืนต่อไป (สุ่มผีใหม่)</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

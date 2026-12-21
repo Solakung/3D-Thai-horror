@@ -1,0 +1,586 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GhostDefinition, RoomId, ToolId } from './types';
+
+export interface PlacedIncense {
+  group: THREE.Group;
+  roomId: RoomId;
+  pos: THREE.Vector3;
+  smokeParticles: THREE.Mesh[];
+  emberMat: THREE.MeshBasicMaterial;
+  anomalyTriggered: boolean;
+  timer: number;
+}
+
+export interface PlacedHolyWater {
+  group: THREE.Group;
+  roomId: RoomId;
+  pos: THREE.Vector3;
+  waterMesh: THREE.Mesh;
+  waterMat: THREE.MeshStandardMaterial;
+  bubbles: THREE.Mesh[];
+  anomalyTriggered: boolean;
+  timer: number;
+}
+
+export interface PlacedPowder {
+  group: THREE.Group;
+  roomId: RoomId;
+  pos: THREE.Vector3;
+  footprints: THREE.Group;
+  riceGrains: THREE.Mesh[];
+  anomalyTriggered: boolean;
+  timer: number;
+}
+
+export interface PlacedYant {
+  group: THREE.Group;
+  pos: THREE.Vector3;
+  active: boolean;
+  light: THREE.PointLight;
+}
+
+export class OccultToolsManager {
+  private loader = new GLTFLoader();
+  public handGroup = new THREE.Group();
+  private toolMeshes = new Map<ToolId, THREE.Object3D>();
+  public lanternLight: THREE.PointLight;
+  private lanternFlameMat: THREE.MeshBasicMaterial;
+
+  public counts: Record<ToolId, number> = {
+    lantern: 1,
+    incense: 3,
+    holy_water: 2,
+    powder: 3,
+    mirror: 1,
+    yant: 2,
+  };
+
+  public lanternLit = true;
+  public flameAnomalyActive = false;
+  public activeTool: ToolId = 'lantern';
+
+  public placedIncense: PlacedIncense[] = [];
+  public placedHolyWater: PlacedHolyWater[] = [];
+  public placedPowder: PlacedPowder[] = [];
+  public placedYants: PlacedYant[] = [];
+  private worldContainer = new THREE.Group();
+
+  constructor(private scene: THREE.Scene, camera: THREE.Camera) {
+    this.scene.add(this.worldContainer);
+    this.handGroup.position.set(0.32, -0.28, -0.52);
+    camera.add(this.handGroup);
+
+    // Primary lantern/candle light carried by player (zero-tech lighting!)
+    this.lanternLight = new THREE.PointLight(0xffaa52, 3.0, 14.5, 1.5);
+    this.lanternLight.position.set(0.28, -0.1, -0.45);
+    camera.add(this.lanternLight);
+
+    this.lanternFlameMat = new THREE.MeshBasicMaterial({ color: 0xffc66b });
+    this.buildHandModels();
+  }
+
+  public async loadRealLanternModel(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/lantern.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 0.28 / Math.max(0.001, size.y);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -box.min.y * scale - 0.14, -center.z * scale);
+
+      const container = new THREE.Group();
+      container.add(model);
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.022, 0.06, 6),
+        this.lanternFlameMat
+      );
+      flame.position.set(0, -0.01, 0);
+      container.add(flame);
+
+      const old = this.toolMeshes.get('lantern');
+      if (old) this.handGroup.remove(old);
+      this.toolMeshes.set('lantern', container);
+      this.handGroup.add(container);
+      this.setActiveTool(this.activeTool);
+    } catch {
+      // Keep procedural lantern fallback
+    }
+  }
+
+  private buildHandModels(): void {
+    // 1. Procedural fallback lantern
+    const lanternGroup = new THREE.Group();
+    const brass = new THREE.MeshStandardMaterial({ color: 0x8c6b36, metalness: 0.7, roughness: 0.35 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 10), brass);
+    base.position.y = -0.1;
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.048, 0.12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffe4b0, transparent: true, opacity: 0.35 })
+    );
+    glass.position.y = -0.02;
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 6), this.lanternFlameMat);
+    flame.position.y = -0.03;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.05, 10), brass);
+    cap.position.y = 0.06;
+    lanternGroup.add(base, glass, flame, cap);
+    this.registerTool('lantern', lanternGroup);
+
+    // 2. Incense bundle (ธูป 3 ดอก)
+    const incenseGroup = new THREE.Group();
+    const stickMat = new THREE.MeshStandardMaterial({ color: 0x8f7958, roughness: 0.9 });
+    const redStemMat = new THREE.MeshStandardMaterial({ color: 0xa6261d, roughness: 0.8 });
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
+    for (const dx of [-0.016, 0, 0.016]) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.22, 6), stickMat);
+      stick.position.set(dx, 0.03, 0);
+      stick.rotation.z = dx * 2.2;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.08, 6), redStemMat);
+      stem.position.set(dx * 0.7, -0.1, 0);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), tipMat);
+      tip.position.set(dx * 1.45, 0.14, 0);
+      incenseGroup.add(stick, stem, tip);
+    }
+    this.registerTool('incense', incenseGroup);
+
+    // 3. Holy Water Bowl (ขันน้ำมนต์ทองเหลือง)
+    const bowlGroup = new THREE.Group();
+    const bowlMat = new THREE.MeshStandardMaterial({
+      color: 0xc59a3e,
+      metalness: 0.78,
+      roughness: 0.28,
+      side: THREE.DoubleSide,
+    });
+    const bowl = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55),
+      bowlMat
+    );
+    const water = new THREE.Mesh(
+      new THREE.CircleGeometry(0.098, 14),
+      new THREE.MeshStandardMaterial({ color: 0x5ca4b8, transparent: true, opacity: 0.75, roughness: 0.15 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -0.015;
+    bowlGroup.add(bowl, water);
+    this.registerTool('holy_water', bowlGroup);
+
+    // 4. Powder & Blessed Rice Pouch (ถุงแป้งและข้าวสารเสก)
+    const powderGroup = new THREE.Group();
+    const pouch = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.085, 1),
+      new THREE.MeshStandardMaterial({ color: 0xded4be, roughness: 0.95 })
+    );
+    pouch.scale.set(0.95, 1.25, 0.85);
+    const tie = new THREE.Mesh(
+      new THREE.TorusGeometry(0.045, 0.01, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0x8f2218 })
+    );
+    tie.rotation.x = Math.PI / 2;
+    tie.position.y = 0.06;
+    powderGroup.add(pouch, tie);
+    this.registerTool('powder', powderGroup);
+
+    // 5. Antique Mirror (กระจกโบราณ)
+    const mirrorGroup = new THREE.Group();
+    const frame = new THREE.Mesh(
+      new THREE.TorusGeometry(0.095, 0.014, 8, 20),
+      new THREE.MeshStandardMaterial({ color: 0x9e7a3b, metalness: 0.75, roughness: 0.3 })
+    );
+    const glassDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.088, 18),
+      new THREE.MeshStandardMaterial({
+        color: 0x7ab8a8,
+        emissive: 0x163830,
+        metalness: 0.9,
+        roughness: 0.1,
+      })
+    );
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.018, 0.14, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5e3c22, roughness: 0.8 })
+    );
+    handle.position.y = -0.155;
+    mirrorGroup.add(frame, glassDisc, handle);
+    this.registerTool('mirror', mirrorGroup);
+
+    // 6. Sacred Yant Cloth (ผ้ายันต์แดง)
+    const yantGroup = new THREE.Group();
+    const cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.24),
+      new THREE.MeshStandardMaterial({
+        color: 0x9c2017,
+        emissive: 0x2a0804,
+        side: THREE.DoubleSide,
+        roughness: 0.88,
+      })
+    );
+    const symbol = new THREE.Mesh(
+      new THREE.RingGeometry(0.035, 0.046, 16),
+      new THREE.MeshBasicMaterial({ color: 0xf2cd6d, side: THREE.DoubleSide })
+    );
+    symbol.position.z = 0.002;
+    yantGroup.add(cloth, symbol);
+    this.registerTool('yant', yantGroup);
+
+    this.setActiveTool('lantern');
+  }
+
+  private registerTool(id: ToolId, obj: THREE.Object3D): void {
+    this.toolMeshes.set(id, obj);
+    this.handGroup.add(obj);
+  }
+
+  public setActiveTool(id: ToolId): void {
+    this.activeTool = id;
+    for (const [key, obj] of this.toolMeshes) {
+      obj.visible = key === id;
+    }
+  }
+
+  public resetAll(): void {
+    this.counts = {
+      lantern: 1,
+      incense: 3,
+      holy_water: 2,
+      powder: 3,
+      mirror: 1,
+      yant: 2,
+    };
+    this.lanternLit = true;
+    this.flameAnomalyActive = false;
+    while (this.worldContainer.children.length > 0) {
+      this.worldContainer.remove(this.worldContainer.children[0]);
+    }
+    this.placedIncense = [];
+    this.placedHolyWater = [];
+    this.placedPowder = [];
+    this.placedYants = [];
+    this.setActiveTool('lantern');
+  }
+
+  public placeIncense(pos: THREE.Vector3, roomId: RoomId): boolean {
+    if (this.counts.incense <= 0) return false;
+    this.counts.incense--;
+
+    const group = new THREE.Group();
+    group.position.set(pos.x, 0.09, pos.z);
+
+    // Small clay incense pot
+    const pot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.07, 0.12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x5c3724, roughness: 0.9 })
+    );
+    pot.position.y = 0.06;
+    group.add(pot);
+
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6229 });
+    const stickMat = new THREE.MeshStandardMaterial({ color: 0x99825c });
+    for (const dx of [-0.025, 0, 0.025]) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 6), stickMat);
+      stick.position.set(dx, 0.24, 0);
+      stick.rotation.z = dx * 2.6;
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), emberMat);
+      tip.position.set(dx * 1.4, 0.41, 0);
+      group.add(stick, tip);
+    }
+
+    const smokeParticles: THREE.Mesh[] = [];
+    for (let i = 0; i < 12; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032 + i * 0.005, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.4 })
+      );
+      puff.position.set(0, 0.42 + i * 0.09, 0);
+      group.add(puff);
+      smokeParticles.push(puff);
+    }
+
+    this.worldContainer.add(group);
+    this.placedIncense.push({
+      group,
+      roomId,
+      pos: group.position.clone(),
+      smokeParticles,
+      emberMat,
+      anomalyTriggered: false,
+      timer: 0,
+    });
+    return true;
+  }
+
+  public placeHolyWater(pos: THREE.Vector3, roomId: RoomId): boolean {
+    if (this.counts.holy_water <= 0) return false;
+    this.counts.holy_water--;
+
+    const group = new THREE.Group();
+    group.position.set(pos.x, 0.09, pos.z);
+
+    const bowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.15, 0.16, 16),
+      new THREE.MeshStandardMaterial({ color: 0xc2933a, metalness: 0.72, roughness: 0.3 })
+    );
+    bowl.position.y = 0.08;
+    group.add(bowl);
+
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x6db5c9,
+      emissive: 0x0b2530,
+      roughness: 0.12,
+      metalness: 0.2,
+    });
+    const waterMesh = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), waterMat);
+    waterMesh.rotation.x = -Math.PI / 2;
+    waterMesh.position.y = 0.162;
+    group.add(waterMesh);
+
+    const bubbles: THREE.Mesh[] = [];
+    for (let i = 0; i < 8; i++) {
+      const b = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xd99b90, transparent: true, opacity: 0 })
+      );
+      b.position.set((Math.random() - 0.5) * 0.24, 0.17, (Math.random() - 0.5) * 0.24);
+      group.add(b);
+      bubbles.push(b);
+    }
+
+    this.worldContainer.add(group);
+    this.placedHolyWater.push({
+      group,
+      roomId,
+      pos: group.position.clone(),
+      waterMesh,
+      waterMat,
+      bubbles,
+      anomalyTriggered: false,
+      timer: 0,
+    });
+    return true;
+  }
+
+  public placePowder(pos: THREE.Vector3, roomId: RoomId): boolean {
+    if (this.counts.powder <= 0) return false;
+    this.counts.powder--;
+
+    const group = new THREE.Group();
+    group.position.set(pos.x, 0.095, pos.z);
+
+    const circle = new THREE.Mesh(
+      new THREE.CircleGeometry(0.72, 20),
+      new THREE.MeshStandardMaterial({
+        color: 0xeae5d5,
+        roughness: 0.98,
+        transparent: true,
+        opacity: 0.82,
+      })
+    );
+    circle.rotation.x = -Math.PI / 2;
+    group.add(circle);
+
+    // Scattered blessed rice grains
+    const riceGrains: THREE.Mesh[] = [];
+    const riceMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, roughness: 0.8 });
+    for (let i = 0; i < 16; i++) {
+      const g = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.055), riceMat);
+      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
+      const rad = 0.15 + Math.random() * 0.45;
+      g.position.set(Math.cos(ang) * rad, 0.01, Math.sin(ang) * rad);
+      g.rotation.y = Math.random() * Math.PI;
+      group.add(g);
+      riceGrains.push(g);
+    }
+
+    // Hidden ghost footprints (revealed when powder_prints evidence triggers!)
+    const footprints = new THREE.Group();
+    footprints.visible = false;
+    const fpMat = new THREE.MeshBasicMaterial({ color: 0x2b0a08 });
+    for (const [fx, fz, rot] of [[-0.18, -0.12, 0.15], [0.16, 0.18, -0.1]]) {
+      const sole = new THREE.Mesh(new THREE.CircleGeometry(0.095, 10), fpMat);
+      sole.scale.set(0.65, 1.45, 1);
+      sole.rotation.x = -Math.PI / 2;
+      sole.rotation.z = rot;
+      sole.position.set(fx, 0.014, fz);
+      footprints.add(sole);
+    }
+    group.add(footprints);
+
+    this.worldContainer.add(group);
+    this.placedPowder.push({
+      group,
+      roomId,
+      pos: group.position.clone(),
+      footprints,
+      riceGrains,
+      anomalyTriggered: false,
+      timer: 0,
+    });
+    return true;
+  }
+
+  public placeYant(pos: THREE.Vector3): boolean {
+    if (this.counts.yant <= 0) return false;
+    this.counts.yant--;
+
+    const group = new THREE.Group();
+    group.position.set(pos.x, 0.098, pos.z);
+
+    const cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.62, 0.62),
+      new THREE.MeshStandardMaterial({
+        color: 0xa62017,
+        emissive: 0x4d1407,
+        roughness: 0.85,
+      })
+    );
+    cloth.rotation.x = -Math.PI / 2;
+    group.add(cloth);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.36, 0.42, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf4cc6e, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.005;
+    group.add(ring);
+
+    const light = new THREE.PointLight(0xffb84d, 1.5, 4.5);
+    light.position.y = 0.35;
+    group.add(light);
+
+    this.worldContainer.add(group);
+    this.placedYants.push({
+      group,
+      pos: group.position.clone(),
+      active: true,
+      light,
+    });
+    return true;
+  }
+
+  public update(
+    dt: number,
+    time: number,
+    ghost: GhostDefinition,
+    hauntedRoom: RoomId,
+    playerRoom: RoomId,
+    ghostPos: THREE.Vector3,
+    isHunting: boolean,
+    isMoving: boolean,
+    onEvidenceNoticed: (message: string, logEntry: string) => void
+  ): void {
+    // Hand bobbing animation
+    const bobAmp = isMoving ? 0.016 : 0.004;
+    const bobFreq = isMoving ? 8.5 : 2.2;
+    this.handGroup.position.x = 0.32 + Math.cos(time * bobFreq * 0.5) * bobAmp;
+    this.handGroup.position.y = -0.28 + Math.sin(time * bobFreq) * bobAmp;
+
+    // Lantern / Candle flame behavior (Evidence: flame_blue)
+    const hasFlameBlue = ghost.evidence.includes('flame_blue');
+    const inHauntedRoom = playerRoom === hauntedRoom;
+
+    if (!this.lanternLit) {
+      this.lanternLight.intensity = 0.08;
+      this.lanternFlameMat.color.setHex(0x1a1512);
+    } else if (isHunting) {
+      // Violent flickering during hunt!
+      this.lanternLight.intensity = Math.random() > 0.35 ? 2.6 : 0.25;
+      this.lanternLight.color.setHex(0xff6b42);
+      this.lanternFlameMat.color.setHex(0xff5226);
+    } else if (hasFlameBlue && inHauntedRoom) {
+      // Eerie cold cyan-green flame anomaly!
+      const flicker = 2.1 + Math.sin(time * 18) * 0.65 + Math.cos(time * 7.3) * 0.35;
+      this.lanternLight.intensity = flicker;
+      this.lanternLight.color.setHex(0x4affc9);
+      this.lanternFlameMat.color.setHex(0x52ffcf);
+      if (!this.flameAnomalyActive) {
+        this.flameAnomalyActive = true;
+        onEvidenceNoticed(
+          'เปลวตะเกียงเปลี่ยนเป็นสีเขียวเย็นยะเยือกและสั่นรุนแรง!',
+          'พบเปลวตะเกียงสีเขียวผิดปกติในห้องผีสิง'
+        );
+      }
+    } else {
+      // Normal warm candle/oil-lantern glow
+      const baseIntensity = this.activeTool === 'lantern' ? 3.2 : 1.75;
+      this.lanternLight.intensity = baseIntensity + Math.sin(time * 9.2) * 0.14;
+      this.lanternLight.color.setHex(0xffaa52);
+      this.lanternFlameMat.color.setHex(0xffca6b);
+    }
+
+    // Update Placed Incense (Evidence: incense_spiral)
+    const hasIncense = ghost.evidence.includes('incense_spiral');
+    for (const inc of this.placedIncense) {
+      inc.timer += dt;
+      const reacts = hasIncense && inc.roomId === hauntedRoom;
+      if (reacts && !inc.anomalyTriggered && inc.timer > 2.2) {
+        inc.anomalyTriggered = true;
+        onEvidenceNoticed(
+          'ควันธูปม้วนเป็นเกลียวเปลี่ยนสีเขียว-แดงผิดธรรมชาติ!',
+          'พบควันธูปม้วนและไหม้ผิดปกติ'
+        );
+      }
+      inc.emberMat.color.setHex(reacts ? (Math.sin(time * 12) > 0 ? 0xff1e1e : 0x4effa1) : 0xff6229);
+
+      inc.smokeParticles.forEach((p, idx) => {
+        const phase = (time * (reacts ? 1.55 : 0.55) + idx * 0.28) % 2.4;
+        const h = phase * (reacts ? 0.95 : 0.55);
+        const radius = reacts ? 0.16 * Math.sin(phase * 2.5) : 0.03 * phase;
+        const angle = phase * (reacts ? 6.5 : 1.2) + idx;
+        p.position.set(Math.cos(angle) * radius, 0.42 + h, Math.sin(angle) * radius);
+        const mat = p.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(reacts ? (idx % 2 === 0 ? 0x45ffa8 : 0xd93829) : 0xb8b8b8);
+        mat.opacity = Math.max(0, 0.48 * (1 - phase / 2.4));
+      });
+    }
+
+    // Update Placed Holy Water Bowls (Evidence: holy_water_boil)
+    const hasHolyWater = ghost.evidence.includes('holy_water_boil');
+    for (const hw of this.placedHolyWater) {
+      hw.timer += dt;
+      const reacts = hasHolyWater && hw.roomId === hauntedRoom;
+      if (reacts && !hw.anomalyTriggered && hw.timer > 2.5) {
+        hw.anomalyTriggered = true;
+        onEvidenceNoticed(
+          'ขันน้ำมนต์เริ่มเดือดปุดๆ และเปลี่ยนเป็นสีดำคล้ำ!',
+          'พบขันน้ำมนต์เดือดและเปลี่ยนสีดำ'
+        );
+      }
+      if (reacts) {
+        hw.waterMat.color.setHex(0x1f0b0b);
+        hw.waterMat.emissive.setHex(0x470e0a);
+        hw.bubbles.forEach((b, idx) => {
+          const cycle = (time * 2.6 + idx * 0.42) % 1.0;
+          b.position.y = 0.16 + cycle * 0.14;
+          b.scale.setScalar(0.7 + cycle * 0.9);
+          (b.material as THREE.MeshBasicMaterial).opacity = Math.sin(cycle * Math.PI) * 0.85;
+        });
+      }
+    }
+
+    // Update Placed Powder & Rice (Evidence: powder_prints)
+    const hasPowder = ghost.evidence.includes('powder_prints');
+    for (const pw of this.placedPowder) {
+      pw.timer += dt;
+      const distToGhost = pw.pos.distanceTo(ghostPos);
+      const reacts = hasPowder && (pw.roomId === hauntedRoom || distToGhost < 3.2);
+      if (reacts && !pw.anomalyTriggered && pw.timer > 3.0) {
+        pw.anomalyTriggered = true;
+        pw.footprints.visible = true;
+        // Scatter blessed rice outward!
+        pw.riceGrains.forEach((g) => {
+          g.position.x *= 1.85;
+          g.position.z *= 1.85;
+        });
+        onEvidenceNoticed(
+          'ข้าวสารเสกกระเด็นกระจาย! ปรากฏรอยเท้าประหลาดบนผงแป้ง!',
+          'พบรอยเท้าผีบนแป้งและข้าวสารเสกกระเด็น'
+        );
+      }
+    }
+  }
+}

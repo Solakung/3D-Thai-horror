@@ -1,0 +1,261 @@
+import type { EvidenceDefinition, GhostDefinition, RoomBounds, ToolId } from './types';
+
+export const TOOL_ORDER: ToolId[] = [
+  'lantern',
+  'incense',
+  'holy_water',
+  'powder',
+  'mirror',
+  'yant',
+];
+
+export const EVIDENCES: EvidenceDefinition[] = [
+  {
+    id: 'incense_spiral',
+    name: 'ควันธูปม้วน / ไหม้ผิดปกติ',
+    shortName: 'ควันธูปม้วน',
+    toolHint: 'ธูป 3 ดอก [2]',
+    description: 'ควันธูปเปลี่ยนสีเขียว-แดง ม้วนเป็นเกลียว หรือไหม้ลุกวูบในห้องผีสิง',
+  },
+  {
+    id: 'holy_water_boil',
+    name: 'น้ำมนต์เดือด / เปลี่ยนสีดำ',
+    shortName: 'น้ำมนต์เดือด',
+    toolHint: 'ขันน้ำมนต์ [3]',
+    description: 'น้ำในขันเกิดฟองเดือดปุดๆ มีไอลอย หรือเปลี่ยนเป็นสีดำคล้ำเมื่อผีอยู่ใกล้',
+  },
+  {
+    id: 'powder_prints',
+    name: 'รอยเท้าบนแป้ง / ข้าวสารกระเด็น',
+    shortName: 'รอยเท้าบนแป้ง',
+    toolHint: 'แป้ง/ข้าวสาร [4]',
+    description: 'เกิดรอยเท้าประหลาดบนผงแป้ง หรือข้าวสารเสกดีดกระจายเมื่อผีเคลื่อนผ่าน',
+  },
+  {
+    id: 'mirror_vision',
+    name: 'เงาอาถรรพ์ผ่านกระจก / ลอดหว่างขา',
+    shortName: 'เงาผ่านกระจก',
+    toolHint: 'กระจกโบราณ [5] / คลิกขวา',
+    description: 'ส่องกระจกโบราณหรือก้มมองลอดหว่างขาแล้วเห็นดวงไฟหรือเงาวิญญาณลอยอยู่',
+  },
+  {
+    id: 'flame_blue',
+    name: 'เปลวตะเกียงสีเขียว / ดับวูบเอง',
+    shortName: 'ไฟตะเกียงเขียว',
+    toolHint: 'ตะเกียงน้ำมัน [1]',
+    description: 'เปลวไฟในตะเกียงสั่นรุนแรง เปลี่ยนเป็นสีฟ้าอมเขียวเย็นยะเยือก หรือดับพรึบเอง',
+  },
+  {
+    id: 'poltergeist',
+    name: 'ข้าวของขยับ / เก้าอี้โยกเอง',
+    shortName: 'ข้าวของขยับ',
+    toolHint: 'สังเกตการณ์รอบห้อง',
+    description: 'เก้าอี้โยกเองโดยไม่มีลม เสียงเคาะประตู ลากเก้าอี้ หรือของหล่นในห้องผีสิง',
+  },
+];
+
+export const GHOSTS: GhostDefinition[] = [
+  {
+    id: 'krasue',
+    name: 'ผีกระสือ',
+    title: 'วิญญาณแสงเรืองรองยามค่ำคืน',
+    modelFile: 'assets/models/ghost_krasue.glb',
+    modelScale: 0.9,
+    floatHeight: 1.55,
+    tintColor: 0x6dff9b,
+    evidence: ['mirror_vision', 'flame_blue', 'holy_water_boil'],
+    huntSanityThreshold: 55,
+    huntSpeed: 2.85,
+    activityRate: 1.0,
+    lore: 'ลอยได้กลางอากาศจึงไม่ทิ้งรอยเท้าบนพื้น มีแสงวูบวาบสีเขียวอมแดงเห็นชัดเมื่อมองผ่านกระจกหรือลอดหว่างขา',
+    behaviorHint: 'ลอยเหนือพื้น ไม่ทิ้งรอยเท้าบนแป้ง แต่ทำให้น้ำมนต์ขุ่นดำและไฟตะเกียงเปลี่ยนสีเขียว',
+  },
+  {
+    id: 'nang_tani',
+    name: 'ผีนางตานี',
+    title: 'พรายสาวแห่งดงกล้วยตานี',
+    modelFile: 'assets/models/ghost_mohini.glb',
+    modelScale: 1.0,
+    floatHeight: 0.0,
+    tintColor: 0x86e8b8,
+    evidence: ['incense_spiral', 'mirror_vision', 'flame_blue'],
+    huntSanityThreshold: 48,
+    huntSpeed: 2.55,
+    activityRate: 0.95,
+    lore: 'นางพรายชุดขาวห่มสไบที่แฝงตัวใกล้มุมบ้านและดงกล้วย มักปรากฏเพียงเงาสะท้อนในกระจกและทำให้ควันธูปม้วนผิดธรรมชาติ',
+    behaviorHint: 'ไม่ค่อยโยนข้าวของ แต่มีปฏิกิริยาแรงกับธูป เปลวตะเกียง และกระจกโบราณ',
+  },
+  {
+    id: 'phi_pop',
+    name: 'ผีปอบ',
+    title: 'อสุรกายผู้หิวกระหาย',
+    modelFile: 'assets/models/ghost_stranger.glb',
+    modelScale: 1.0,
+    floatHeight: 0.0,
+    tintColor: 0xd15b4b,
+    evidence: ['powder_prints', 'holy_water_boil', 'poltergeist'],
+    huntSanityThreshold: 62,
+    huntSpeed: 3.15,
+    activityRate: 1.2,
+    lore: 'วิญญาณร้ายที่สิงสู่และออกหาของสดยามดึก เคลื่อนไหวหนักหน่วงทิ้งรอยเท้าชัดเจน และทำให้น้ำมนต์เดือดพล่าน',
+    behaviorHint: 'ทิ้งรอยเท้าบนแป้งชัดเจน ชอบขยับสิ่งของ และน้ำมนต์เดือดเมื่ออยู่ใกล้',
+  },
+  {
+    id: 'phi_tai_hong',
+    name: 'ผีตายโหง',
+    title: 'วิญญาณอาฆาตแรงกล้า',
+    modelFile: 'assets/models/ghost_watcher.glb',
+    modelScale: 1.05,
+    floatHeight: 0.0,
+    tintColor: 0xff4938,
+    evidence: ['incense_spiral', 'powder_prints', 'holy_water_boil'],
+    huntSanityThreshold: 70,
+    huntSpeed: 3.3,
+    activityRate: 1.35,
+    lore: 'ดวงจิตที่ตายผิดธรรมชาติ มีแรงอาฆาตสูงมาก ออกล่าเร็วกว่าผีตนอื่น ต้องพกผ้ายันต์ไว้ป้องกันตัวเสมอ',
+    behaviorHint: 'ดุร้ายที่สุด ควันธูปแดงจัด ข้าวสารเสกกระเด็นแรง และน้ำมนต์เดือดปุดๆ',
+  },
+  {
+    id: 'kuman',
+    name: 'ผีกุมาร',
+    title: 'วิญญาณเด็กเร่ร่อนในเรือนเก่า',
+    modelFile: 'assets/models/ghost_mae.glb',
+    modelScale: 0.68,
+    floatHeight: 0.0,
+    tintColor: 0x99d6ff,
+    evidence: ['powder_prints', 'poltergeist', 'flame_blue'],
+    huntSanityThreshold: 45,
+    huntSpeed: 2.95,
+    activityRate: 1.3,
+    lore: 'วิญญาณเด็กที่ขี้เล่นแต่ชวนขนลุก ชอบโยกเก้าอี้ เคาะประตู ดับไฟตะเกียง และทิ้งรอยเท้าเล็กๆ บนผงแป้ง',
+    behaviorHint: 'ซนมาก ขยับของบ่อย ทิ้งรอยเท้าบนแป้ง และทำให้ไฟตะเกียงสั่นหรือดับบ่อย',
+  },
+  {
+    id: 'nang_ram',
+    name: 'ผีนางรำ',
+    title: 'วิญญาณนางรำชุดเก่า',
+    modelFile: 'assets/models/ghost_mohini.glb',
+    modelScale: 1.02,
+    floatHeight: 0.05,
+    tintColor: 0xf2c96b,
+    evidence: ['incense_spiral', 'mirror_vision', 'poltergeist'],
+    huntSanityThreshold: 58,
+    huntSpeed: 2.75,
+    activityRate: 1.1,
+    lore: 'วิญญาณที่ผูกพันกับเรือนไทยและเครื่องบูชา มักเผยร่างรำช้าๆ ผ่านกระจกโบราณพร้อมควันธูปม้วนและเสียงเคาะจังหวะ',
+    behaviorHint: 'ตรวจพบได้จากธูป กระจกโบราณ และสิ่งของในห้องที่ขยับเองเป็นระยะ',
+  },
+];
+
+// House layout (Y = 0 yard, house spans X: -10..10, Z: -10..6)
+export const ROOMS: RoomBounds[] = [
+  {
+    id: 'yard',
+    name: 'ลานหน้าบ้าน & ศาลพระภูมิ (เขตปลอดภัย)',
+    safe: true,
+    minX: -24,
+    maxX: 24,
+    minZ: 6.2,
+    maxZ: 24,
+    centerX: 0,
+    centerZ: 12,
+  },
+  {
+    id: 'porch',
+    name: 'ระเบียงหน้าเรือนไม้',
+    safe: false,
+    minX: -6,
+    maxX: 6,
+    minZ: 3.4,
+    maxZ: 6.2,
+    centerX: 0,
+    centerZ: 4.8,
+  },
+  {
+    id: 'hall',
+    name: 'ห้องโถงกลางเรือน',
+    safe: false,
+    minX: -4.2,
+    maxX: 4.2,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: 0,
+    centerZ: 0.2,
+  },
+  {
+    id: 'kitchen',
+    name: 'ห้องครัวโบราณ (ฝั่งตะวันตก)',
+    safe: false,
+    minX: -10,
+    maxX: -4.2,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: -7.1,
+    centerZ: 0.2,
+  },
+  {
+    id: 'storage',
+    name: 'ห้องเก็บของเก่า (ฝั่งตะวันออก)',
+    safe: false,
+    minX: 4.2,
+    maxX: 10,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: 7.1,
+    centerZ: 0.2,
+  },
+  {
+    id: 'shrine',
+    name: 'ห้องพระเก่า (ทิศเหนือ-ซ้าย)',
+    safe: false,
+    minX: -10,
+    maxX: -0.2,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: -5.1,
+    centerZ: -6.5,
+  },
+  {
+    id: 'bedroom',
+    name: 'ห้องนอนยาย (ทิศเหนือ-ขวา)',
+    safe: false,
+    minX: -0.2,
+    maxX: 10,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: 4.9,
+    centerZ: -6.5,
+  },
+  {
+    id: 'veranda',
+    name: 'ชานหลังบ้านติดดงกล้วย',
+    safe: false,
+    minX: -10,
+    maxX: 10,
+    minZ: -13.5,
+    maxZ: -9.8,
+    centerX: 0,
+    centerZ: -11.5,
+  },
+];
+
+export const HAUNTABLE_ROOMS: RoomBounds[] = ROOMS.filter(
+  (r) => !r.safe && r.id !== 'porch'
+);
+
+export function getRoomAt(x: number, z: number): RoomBounds {
+  for (const room of ROOMS) {
+    if (x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ) {
+      return room;
+    }
+  }
+  return ROOMS[0];
+}
+
+export function getGhostById(id: string): GhostDefinition {
+  return GHOSTS.find((g) => g.id === id) ?? GHOSTS[0];
+}
+
+export function getEvidenceById(id: string): EvidenceDefinition {
+  return EVIDENCES.find((e) => e.id === id) ?? EVIDENCES[0];
+}

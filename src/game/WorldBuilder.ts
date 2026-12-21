@@ -1,0 +1,773 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { ColliderBox, DoorObject, NpcFriend } from './types';
+
+export interface WorldHandles {
+  colliders: ColliderBox[];
+  doors: DoorObject[];
+  friends: NpcFriend[];
+  rockingChair: THREE.Object3D | null;
+  submitTablePos: THREE.Vector3;
+  spiritHousePos: THREE.Vector3;
+  houseLights: THREE.PointLight[];
+  poltergeistProps: THREE.Object3D[];
+}
+
+export class WorldBuilder {
+  private loader = new GLTFLoader();
+  private texLoader = new THREE.TextureLoader();
+
+  public async build(
+    scene: THREE.Scene,
+    onProgress?: (msg: string) => void
+  ): Promise<WorldHandles> {
+    const colliders: ColliderBox[] = [];
+    const doors: DoorObject[] = [];
+    const friends: NpcFriend[] = [];
+    const houseLights: THREE.PointLight[] = [];
+    const poltergeistProps: THREE.Object3D[] = [];
+
+    // Night atmosphere & fog
+    scene.background = new THREE.Color(0x070a0f);
+    scene.fog = new THREE.FogExp2(0x080b10, 0.048);
+
+    // Subtle cool moonlight + faint ambient so darkness feels dread-inducing yet readable
+    const hemi = new THREE.HemisphereLight(0x3f5873, 0x1a130e, 0.68);
+    scene.add(hemi);
+
+    const moon = new THREE.DirectionalLight(0x88acd4, 0.88);
+    moon.position.set(-14, 24, 18);
+    scene.add(moon);
+
+    // Glowing pale moon in the night sky
+    const moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(2.2, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xe6e0c8, fog: false })
+    );
+    moonMesh.position.set(-34, 38, -42);
+    scene.add(moonMesh);
+
+    // Load user PBR textures
+    onProgress?.('กำลังปูพื้นดินและผนังไม้เรือนเก่า...');
+    const woodTex = this.loadTiledTexture('assets/textures/wood_diff.jpg', 3, 2);
+    const floorWoodTex = this.loadTiledTexture('assets/textures/wood_diff.jpg', 6, 5);
+    const groundTex = this.loadTiledTexture('assets/textures/forest_ground_diff.jpg', 18, 18);
+    const gravelTex = this.loadTiledTexture('assets/textures/gravel_diff.jpg', 3, 6);
+
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: groundTex,
+      roughness: 0.95,
+      metalness: 0.02,
+      color: 0x6b7060,
+    });
+    const gravelMat = new THREE.MeshStandardMaterial({
+      map: gravelTex,
+      roughness: 0.92,
+      color: 0x7b756b,
+    });
+    const wallWoodMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      roughness: 0.88,
+      metalness: 0.05,
+      color: 0x5c4232,
+    });
+    const darkBeamMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      roughness: 0.92,
+      color: 0x2a1c14,
+    });
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorWoodTex,
+      roughness: 0.82,
+      metalness: 0.04,
+      color: 0x684b36,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x221611,
+      roughness: 0.95,
+    });
+
+    // Ground & Yard path
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 15), gravelMat);
+    path.rotation.x = -Math.PI / 2;
+    path.position.set(0, 0.015, 12.2);
+    scene.add(path);
+
+    // Perimeter fence colliders (keep player within haunted grounds)
+    const addBoundary = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+      colliders.push({ minX, maxX, minZ, maxZ });
+    };
+    addBoundary(-18, 18, 18.5, 20);
+    addBoundary(-18, 18, -16, -14.8);
+    addBoundary(-17.5, -16.5, -16, 20);
+    addBoundary(16.5, 17.5, -16, 20);
+
+    // Helper for adding walls with automatic collision boxes
+    const wallH = 3.5;
+    const addWall = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number,
+      thickness = 0.24,
+      height = wallH,
+      mat: THREE.Material = wallWoodMat
+    ) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const cx = (x1 + x2) / 2;
+      const cz = (z1 + z2) / 2;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, height, thickness), mat);
+      mesh.position.set(cx, height / 2 + 0.08, cz);
+      mesh.rotation.y = -Math.atan2(dz, dx);
+      scene.add(mesh);
+
+      const isHoriz = Math.abs(dx) >= Math.abs(dz);
+      if (isHoriz) {
+        colliders.push({
+          minX: Math.min(x1, x2) - 0.1,
+          maxX: Math.max(x1, x2) + 0.1,
+          minZ: cz - thickness / 2 - 0.15,
+          maxZ: cz + thickness / 2 + 0.15,
+        });
+      } else {
+        colliders.push({
+          minX: cx - thickness / 2 - 0.15,
+          maxX: cx + thickness / 2 + 0.15,
+          minZ: Math.min(z1, z2) - 0.1,
+          maxZ: Math.max(z1, z2) + 0.1,
+        });
+      }
+    };
+
+    // Helper for interactive wooden swinging doors
+    const addDoor = (
+      id: string,
+      label: string,
+      hingeX: number,
+      hingeZ: number,
+      axis: 'x' | 'z',
+      width = 1.55,
+      openDir = 1
+    ) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(hingeX, 0.08, hingeZ);
+      const doorHeight = 2.55;
+      const doorMat = new THREE.MeshStandardMaterial({
+        map: woodTex,
+        color: 0x472e20,
+        roughness: 0.85,
+      });
+      const doorMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(width, doorHeight, 0.12),
+        doorMat
+      );
+      doorMesh.position.set(width / 2, doorHeight / 2, 0);
+      doorMesh.userData = { interactType: 'door', doorId: id };
+
+      // Brass handle
+      const handle = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0xb88f46, metalness: 0.7, roughness: 0.35 })
+      );
+      handle.position.set(width - 0.16, 1.12, 0.09);
+      doorMesh.add(handle);
+
+      // Lintels above doorway
+      const lintel = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.25, wallH - doorHeight, 0.26),
+        darkBeamMat
+      );
+      if (axis === 'x') {
+        lintel.position.set(hingeX + width / 2, doorHeight + (wallH - doorHeight) / 2 + 0.08, hingeZ);
+      } else {
+        lintel.rotation.y = Math.PI / 2;
+        lintel.position.set(hingeX, doorHeight + (wallH - doorHeight) / 2 + 0.08, hingeZ - width / 2);
+      }
+      scene.add(lintel);
+
+      pivot.add(doorMesh);
+      const closedAngle = axis === 'x' ? 0 : Math.PI / 2;
+      pivot.rotation.y = closedAngle;
+      scene.add(pivot);
+
+      const collider: ColliderBox =
+        axis === 'x'
+          ? {
+              id: `door-${id}`,
+              minX: hingeX,
+              maxX: hingeX + width,
+              minZ: hingeZ - 0.16,
+              maxZ: hingeZ + 0.16,
+            }
+          : {
+              id: `door-${id}`,
+              minX: hingeX - 0.16,
+              maxX: hingeX + 0.16,
+              minZ: hingeZ - width,
+              maxZ: hingeZ,
+            };
+      colliders.push(collider);
+
+      doors.push({
+        id,
+        label,
+        pivot,
+        mesh: doorMesh,
+        isOpen: false,
+        lockedForHunt: false,
+        closedAngle,
+        openAngle: closedAngle + (Math.PI * 0.52) * openDir,
+        currentAngle: closedAngle,
+        collider,
+      });
+    };
+
+    // --- HOUSE FLOOR & PORCH ---
+    const houseFloor = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.16, 13.6), floorMat);
+    houseFloor.position.set(0, 0, -3.2);
+    scene.add(houseFloor);
+
+    const porchFloor = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.16, 3.0), floorMat);
+    porchFloor.position.set(0, 0, 4.9);
+    scene.add(porchFloor);
+
+    const backVeranda = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.16, 3.6), floorMat);
+    backVeranda.position.set(0, 0, -11.6);
+    scene.add(backVeranda);
+
+    // Ceiling + Traditional Thai Gable Roof (ทรงไทยจั่วสูง)
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.2, 17.2), darkBeamMat);
+    ceiling.position.set(0, wallH + 0.15, -4.6);
+    scene.add(ceiling);
+
+    // Gable roof slopes
+    const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.25, 19.6), roofMat);
+    leftSlope.position.set(-5.6, wallH + 2.35, -3.2);
+    leftSlope.rotation.z = 0.38;
+    scene.add(leftSlope);
+
+    const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.25, 19.6), roofMat);
+    rightSlope.position.set(5.6, wallH + 2.35, -3.2);
+    rightSlope.rotation.z = -0.38;
+    scene.add(rightSlope);
+
+    // Porch roof & wooden pillars
+    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.18, 3.6), roofMat);
+    porchRoof.position.set(0, wallH + 0.15, 4.9);
+    porchRoof.rotation.x = 0.12;
+    scene.add(porchRoof);
+
+    for (const px of [-5.8, -2.2, 2.2, 5.8]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, wallH, 0.24), darkBeamMat);
+      pillar.position.set(px, wallH / 2 + 0.08, 6.2);
+      scene.add(pillar);
+    }
+
+    // Back veranda railings + pillars
+    for (const px of [-9.8, -5, 0, 5, 9.8]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.22, wallH, 0.22), darkBeamMat);
+      pillar.position.set(px, wallH / 2 + 0.08, -13.2);
+      scene.add(pillar);
+    }
+    addWall(-10, -13.2, 10, -13.2, 0.16, 1.05, darkBeamMat);
+    addWall(-10, -13.2, -10, -9.8, 0.16, 1.05, darkBeamMat);
+    addWall(10, -13.2, 10, -9.8, 0.16, 1.05, darkBeamMat);
+
+    // --- OUTER WALLS ---
+    // Front wall (Z = 3.4) with front door opening at X: -0.8 .. 0.8
+    addWall(-10, 3.4, -0.8, 3.4);
+    addWall(0.8, 3.4, 10, 3.4);
+    addDoor('front', 'ประตูหน้าเรือนไม้', -0.78, 3.4, 'x', 1.56, -1);
+
+    // West outer wall (X = -10)
+    addWall(-10, -9.8, -10, 3.4);
+    // East outer wall (X = 10)
+    addWall(10, -9.8, 10, 3.4);
+    // Back outer wall (Z = -9.8) with door to back veranda at X: -0.8 .. 0.8
+    addWall(-10, -9.8, -0.8, -9.8);
+    addWall(0.8, -9.8, 10, -9.8);
+    addDoor('veranda', 'ประตูออกชานหลังบ้าน', -0.78, -9.8, 'x', 1.56, 1);
+
+    // --- INTERIOR PARTITION WALLS & DOORS ---
+    // Hall <-> Kitchen (X = -4.2, door at Z = -0.8 .. 0.8)
+    addWall(-4.2, -3.2, -4.2, -0.8);
+    addWall(-4.2, 0.8, -4.2, 3.4);
+    addDoor('kitchen', 'ประตูห้องครัวโบราณ', -4.2, 0.78, 'z', 1.56, 1);
+
+    // Hall <-> Storage (X = 4.2, door at Z = -0.8 .. 0.8)
+    addWall(4.2, -3.2, 4.2, -0.8);
+    addWall(4.2, 0.8, 4.2, 3.4);
+    addDoor('storage', 'ประตูห้องเก็บของเก่า', 4.2, 0.78, 'z', 1.56, -1);
+
+    // North dividing wall (Z = -3.2) separating Hall/Kitchen/Storage from Shrine & Bedroom
+    // Door to Shrine at X: -3.2 .. -1.65; Door to Bedroom at X: 1.65 .. 3.2
+    addWall(-10, -3.2, -3.2, -3.2);
+    addWall(-1.65, -3.2, 1.65, -3.2);
+    addWall(3.2, -3.2, 10, -3.2);
+    addDoor('shrine', 'ประตูห้องพระเก่า', -3.2, -3.2, 'x', 1.55, -1);
+    addDoor('bedroom', 'ประตูห้องนอนยาย', 1.65, -3.2, 'x', 1.55, -1);
+
+    // Shrine <-> Bedroom divider (X = -0.2, Z = -9.8 .. -3.2)
+    addWall(-0.2, -9.8, -0.2, -3.2);
+
+    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Portraits, Altar, Old Bed, Dim Lamps) ---
+    this.addYantBanner(scene, 0, 2.95, 3.55, 0); // Above front entrance!
+    this.addYantBanner(scene, -5.2, 2.3, -9.62, 0); // Inside shrine room
+    this.addOldPortrait(scene, -4.02, 2.0, -1.6, Math.PI / 2);
+    this.addOldPortrait(scene, 4.02, 2.0, -1.6, -Math.PI / 2);
+    this.addThaiAltar(scene, -6.5, -8.5);
+    this.addOldBed(scene, 7.6, -7.8, colliders);
+    this.addStorageCrates(scene, 8.2, -1.8, colliders, poltergeistProps);
+
+    // Dim eerie interior warm lamps (flicker during ghost events/hunts!)
+    const lampSpecs: [number, number, number, number][] = [
+      [0, 3.1, 4.7, 0xffaa55], // Porch lamp
+      [0, 3.1, 0.2, 0xd88e42], // Main hall
+      [-6.5, 2.6, -7.5, 0xff6b35], // Shrine amber candle glow
+      [5.5, 3.0, -6.5, 0xc99156], // Bedroom dim bulb
+    ];
+    for (const [lx, ly, lz, color] of lampSpecs) {
+      const pl = new THREE.PointLight(color, 1.15, 9.5, 1.8);
+      pl.position.set(lx, ly, lz);
+      scene.add(pl);
+      houseLights.push(pl);
+
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.08, 8, 8),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      bulb.position.set(lx, ly + 0.08, lz);
+      scene.add(bulb);
+    }
+
+    // --- LOAD USER'S REAL 3D MODELS ---
+    onProgress?.('กำลังจัดวางศาลพระภูมิ ดงกล้วย และเฟอร์นิเจอร์เก่า...');
+
+    const spiritHousePos = new THREE.Vector3(-4.8, 0, 11.2);
+    const submitTablePos = new THREE.Vector3(4.2, 0, 11.5);
+
+    const spiritLamp = new THREE.PointLight(0xff8f3d, 2.2, 10, 1.5);
+    spiritLamp.position.set(spiritHousePos.x + 0.6, 1.8, spiritHousePos.z + 0.8);
+    scene.add(spiritLamp);
+
+    const campLamp = new THREE.PointLight(0xffbe73, 2.4, 12, 1.4);
+    campLamp.position.set(submitTablePos.x, 2.4, submitTablePos.z);
+    scene.add(campLamp);
+
+    // Load models concurrently with graceful error resilience
+    const [
+      spiritModel,
+      bananaModel,
+      rockingModel,
+      woodenTableModel,
+      paintedChairModel,
+      gallineraChairModel,
+      picnicTableModel,
+      candleModel,
+      lanternModel,
+      deliaModel,
+      theoModel,
+      noraModel,
+    ] = await Promise.all([
+      this.loadNormalized('assets/models/spirit_house.glb', 2.45),
+      this.loadNormalized('assets/models/banana_tree.glb', 3.4),
+      this.loadNormalized('assets/models/rocking_chair.glb', 1.15),
+      this.loadNormalized('assets/models/wooden_table.glb', 0.85),
+      this.loadNormalized('assets/models/painted_chair.glb', 0.92),
+      this.loadNormalized('assets/models/gallinera_chair.glb', 0.92),
+      this.loadNormalized('assets/models/picnic_table.glb', 0.85),
+      this.loadNormalized('assets/models/candle.glb', 0.34),
+      this.loadNormalized('assets/models/lantern.glb', 0.42),
+      this.loadNormalized('assets/models/friend_delia.glb', 1.65),
+      this.loadNormalized('assets/models/friend_theo.glb', 1.72),
+      this.loadNormalized('assets/models/friend_nora.glb', 1.62),
+    ]);
+
+    // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน)
+    if (spiritModel) {
+      spiritModel.position.copy(spiritHousePos);
+      spiritModel.rotation.y = Math.PI * 0.25;
+      scene.add(spiritModel);
+      colliders.push({
+        minX: spiritHousePos.x - 0.9,
+        maxX: spiritHousePos.x + 0.9,
+        minZ: spiritHousePos.z - 0.9,
+        maxZ: spiritHousePos.z + 0.9,
+      });
+    }
+
+    // 2. Picnic Table Safe Camp (โต๊ะจุดรวมพล & ส่งคำตอบ!)
+    if (picnicTableModel) {
+      picnicTableModel.position.copy(submitTablePos);
+      picnicTableModel.rotation.y = -0.25;
+      picnicTableModel.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'submit_table' };
+        }
+      });
+      scene.add(picnicTableModel);
+      colliders.push({
+        minX: submitTablePos.x - 1.0,
+        maxX: submitTablePos.x + 1.0,
+        minZ: submitTablePos.z - 0.8,
+        maxZ: submitTablePos.z + 0.8,
+      });
+    }
+
+    // Add interactive glowing journal marker on the camp table
+    const campBook = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.08, 0.34),
+      new THREE.MeshStandardMaterial({
+        color: 0xd9c298,
+        emissive: 0x523112,
+        emissiveIntensity: 0.6,
+        roughness: 0.7,
+      })
+    );
+    campBook.position.set(submitTablePos.x, 0.88, submitTablePos.z);
+    campBook.userData = { interactType: 'submit_table' };
+    scene.add(campBook);
+
+    if (lanternModel) {
+      const tableLantern = lanternModel.clone();
+      tableLantern.position.set(submitTablePos.x + 0.52, 0.84, submitTablePos.z - 0.15);
+      scene.add(tableLantern);
+    }
+
+    // 3. Banana Tree Grove (ดงกล้วยรอบบ้านและชานหลังบ้าน!)
+    if (bananaModel) {
+      const bananaSpots: [number, number, number, number][] = [
+        [-12.2, 8.5, 1.1, 0.3],
+        [-13.0, 2.5, 1.25, 1.4],
+        [-12.4, -5.5, 1.0, 2.2],
+        [-11.8, -12.5, 1.2, 0.8],
+        [-6.5, -14.8, 1.15, 2.7],
+        [0.8, -15.0, 1.3, 1.1],
+        [7.2, -14.6, 1.1, 0.4],
+        [12.2, -8.5, 1.2, 1.9],
+        [12.5, 1.5, 1.05, 2.5],
+        [11.8, 9.0, 1.15, 0.7],
+        [-9.2, 14.2, 1.2, 1.5],
+        [9.8, 14.5, 1.1, 2.9],
+      ];
+      for (const [bx, bz, sc, rot] of bananaSpots) {
+        const tree = bananaModel.clone();
+        tree.position.set(bx, 0, bz);
+        tree.scale.multiplyScalar(sc);
+        tree.rotation.y = rot;
+        scene.add(tree);
+      }
+    }
+
+    // 4. Interior Furniture
+    // Rocking Chair in Bedroom (เก้าอี้โยกที่โยกเองได้!)
+    let rockingChair: THREE.Object3D | null = null;
+    if (rockingModel) {
+      rockingChair = rockingModel;
+      rockingChair.position.set(2.4, 0.08, -7.2);
+      rockingChair.rotation.y = 0.65;
+      scene.add(rockingChair);
+      poltergeistProps.push(rockingChair);
+    }
+
+    // Hall wooden table + chairs
+    if (woodenTableModel) {
+      const hallTable = woodenTableModel.clone();
+      hallTable.position.set(0, 0.08, -0.2);
+      scene.add(hallTable);
+      colliders.push({ minX: -0.95, maxX: 0.95, minZ: -0.95, maxZ: 0.55 });
+
+      // Kitchen table
+      const kitchenTable = woodenTableModel.clone();
+      kitchenTable.position.set(-7.6, 0.08, 0.5);
+      kitchenTable.rotation.y = Math.PI / 2;
+      scene.add(kitchenTable);
+      colliders.push({ minX: -8.3, maxX: -6.9, minZ: -0.4, maxZ: 1.4 });
+    }
+
+    if (paintedChairModel) {
+      const c1 = paintedChairModel.clone();
+      c1.position.set(-1.35, 0.08, -0.2);
+      c1.rotation.y = Math.PI / 2;
+      scene.add(c1);
+      poltergeistProps.push(c1);
+
+      const c2 = paintedChairModel.clone();
+      c2.position.set(1.35, 0.08, -0.2);
+      c2.rotation.y = -Math.PI / 2;
+      scene.add(c2);
+      poltergeistProps.push(c2);
+    }
+
+    if (gallineraChairModel) {
+      const k1 = gallineraChairModel.clone();
+      k1.position.set(-6.1, 0.08, 0.5);
+      k1.rotation.y = -Math.PI / 2;
+      scene.add(k1);
+      poltergeistProps.push(k1);
+
+      const s1 = gallineraChairModel.clone();
+      s1.position.set(7.2, 0.08, 1.5);
+      s1.rotation.y = 2.4;
+      scene.add(s1);
+      poltergeistProps.push(s1);
+    }
+
+    // Candles on Shrine Altar & Hall Table
+    if (candleModel) {
+      const cAltar = candleModel.clone();
+      cAltar.position.set(-6.5, 1.18, -8.3);
+      scene.add(cAltar);
+
+      const cHall = candleModel.clone();
+      cHall.position.set(0.2, 0.92, -0.15);
+      scene.add(cHall);
+    }
+
+    // 5. Teen Squad Friends waiting outside at safe camp (Multiplayer-ready avatars!)
+    const friendSpecs: [THREE.Object3D | null, string, string, string, number, number, number, string[]][] = [
+      [
+        deliaModel,
+        'delia',
+        'น้ำฟ้า',
+        'เฝ้าศาลพระภูมิ',
+        -3.2,
+        12.4,
+        2.7,
+        [
+          'น้ำฟ้า: "ไหว้ศาลก่อนเข้านะแก! เมื่อกี้ฉันเห็นเงาแวบๆ ตรงหน้าต่างห้องนอนยาย..."',
+          'น้ำฟ้า: "ถ้าไฟตะเกียงเปลี่ยนเป็นสีเขียว รีบจดลงสมุด [J] เลยนะ ไม่ปกติแน่ๆ"',
+          'น้ำฟ้า: "ถ้าผีมันเริ่มไล่ รีบวิ่งออกมาที่ลานศาลนี่ หรือกดใช้ผ้ายันต์ [6] ไล่มัน!"',
+        ],
+      ],
+      [
+        theoModel,
+        'theo',
+        'บาส',
+        'ดูแลของขลัง',
+        3.2,
+        12.8,
+        -2.6,
+        [
+          'บาส: "เฮ้ย อย่าลืมปักธูป [2] กับวางขันน้ำมนต์ [3] ในห้องที่รู้สึกขนลุกนะ"',
+          'บาส: "ลองโรยแป้งกับข้าวสารเสก [4] ไว้กลางห้อง ถ้ามันเดินผ่านจะมีรอยเท้าโผล่!"',
+          'บาส: "ได้หลักฐานครบ 3 อย่างแล้ว มาส่งคำตอบที่โต๊ะนี้ [E] หรือกดในสมุดได้เลย"',
+        ],
+      ],
+      [
+        noraModel,
+        'nora',
+        'มายด์',
+        'ดูต้นทาง',
+        5.5,
+        10.2,
+        -2.2,
+        [
+          'มายด์: "รุ่นพี่เล่าว่าถ้าก้มมองลอดหว่างขา หรือส่องกระจกโบราณ [5] จะเห็นร่างจริงของผี..."',
+          'มายด์: "แต่ระวังนะ มองผ่านกระจกนานๆ ขวัญจะเสียเร็วมาก!"',
+          'มายด์: "ได้ยินเสียงเก้าอี้โยกหรือของตกในบ้านไหม? นั่นก็เป็นหลักฐานหนึ่งเหมือนกันนะ"',
+        ],
+      ],
+    ];
+
+    for (const [model, id, name, role, fx, fz, rot, lines] of friendSpecs) {
+      if (!model) continue;
+      const group = new THREE.Group();
+      group.position.set(fx, 0, fz);
+      group.rotation.y = rot;
+      group.add(model);
+      group.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'friend', friendId: id };
+        }
+      });
+      scene.add(group);
+      friends.push({ id, name, role, group, lines, lineIndex: 0 });
+    }
+
+    return {
+      colliders,
+      doors,
+      friends,
+      rockingChair,
+      submitTablePos,
+      spiritHousePos,
+      houseLights,
+      poltergeistProps,
+    };
+  }
+
+  private loadTiledTexture(path: string, rx: number, ry: number): THREE.Texture {
+    const tex = this.texLoader.load(path);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  public async loadNormalized(path: string, targetHeight: number): Promise<THREE.Group | null> {
+    try {
+      const gltf = await this.loader.loadAsync(path);
+      const root = new THREE.Group();
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const h = Math.max(0.001, size.y);
+      const scale = targetHeight / h;
+      model.scale.setScalar(scale);
+      model.position.set(
+        -center.x * scale,
+        -box.min.y * scale,
+        -center.z * scale
+      );
+      root.add(model);
+      return root;
+    } catch (e) {
+      console.warn(`Could not load model ${path}:`, e);
+      return null;
+    }
+  }
+
+  private addYantBanner(scene: THREE.Scene, x: number, y: number, z: number, rotY: number): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 384;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#8b1e16';
+      ctx.fillRect(0, 0, 256, 384);
+      ctx.strokeStyle = '#e5be67';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(14, 14, 228, 356);
+      // Mystical concentric yant geometry
+      ctx.beginPath();
+      ctx.arc(128, 180, 74, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(128, 70);
+      ctx.lineTo(205, 220);
+      ctx.lineTo(51, 220);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = '#f2d896';
+      ctx.font = 'bold 34px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('นะ โม', 128, 60);
+      ctx.fillText('พุท ธา ยะ', 128, 315);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.65, 0.95),
+      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 })
+    );
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    scene.add(mesh);
+  }
+
+  private addOldPortrait(scene: THREE.Scene, x: number, y: number, z: number, rotY: number): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 192;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#2d241c';
+      ctx.fillRect(0, 0, 192, 256);
+      ctx.fillStyle = '#736553';
+      ctx.fillRect(16, 16, 160, 224);
+      // Creepy faded silhouette portrait
+      ctx.fillStyle = '#1b1611';
+      ctx.beginPath();
+      ctx.arc(96, 98, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(96, 188, 52, 56, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      // Faint pale eyes
+      ctx.fillStyle = '#d9ccb2';
+      ctx.fillRect(83, 92, 5, 4);
+      ctx.fillRect(104, 92, 5, 4);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.7, 0.92),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 })
+    );
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    scene.add(mesh);
+  }
+
+  private addThaiAltar(scene: THREE.Scene, x: number, z: number): void {
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3a1c12, roughness: 0.78 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xc2933a, metalness: 0.65, roughness: 0.35 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.05, 0.9), wood);
+    base.position.set(x, 0.58, z);
+    scene.add(base);
+
+    const tier2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 0.62), wood);
+    tier2.position.set(x, 1.32, z - 0.1);
+    scene.add(tier2);
+
+    // Golden ceremonial statue silhouette
+    const statueBase = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 8), gold);
+    statueBase.position.set(x, 1.8, z - 0.12);
+    scene.add(statueBase);
+    const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), gold);
+    statueHead.position.set(x, 2.12, z - 0.12);
+    scene.add(statueHead);
+  }
+
+  private addOldBed(scene: THREE.Scene, x: number, z: number, colliders: ColliderBox[]): void {
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2619, roughness: 0.88 });
+    const matMat = new THREE.MeshStandardMaterial({ color: 0x877b68, roughness: 0.95 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.38, 2.4), frameMat);
+    frame.position.set(x, 0.28, z);
+    scene.add(frame);
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.2, 2.2), matMat);
+    mattress.position.set(x, 0.54, z);
+    scene.add(mattress);
+
+    // 4 mosquito-net bed posts
+    for (const [dx, dz] of [[-0.92, -1.12], [0.92, -1.12], [-0.92, 1.12], [0.92, 1.12]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 6), frameMat);
+      post.position.set(x + dx, 1.15, z + dz);
+      scene.add(post);
+    }
+    colliders.push({ minX: x - 1.1, maxX: x + 1.1, minZ: z - 1.3, maxZ: z + 1.3 });
+  }
+
+  private addStorageCrates(
+    scene: THREE.Scene,
+    x: number,
+    z: number,
+    colliders: ColliderBox[],
+    poltergeistProps: THREE.Object3D[]
+  ): void {
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b3524, roughness: 0.9 });
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
+    c1.position.set(x, 0.55, z);
+    scene.add(c1);
+    colliders.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.6, maxZ: z + 0.6 });
+
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), crateMat);
+    c2.position.set(x - 0.1, 1.38, z + 0.05);
+    c2.rotation.y = 0.35;
+    scene.add(c2);
+    poltergeistProps.push(c2);
+  }
+}
