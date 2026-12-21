@@ -922,6 +922,43 @@ kbd {
   color: var(--text-light);
 }
 
+.ouija-card {
+  width: min(520px, 94vw);
+  border-color: rgba(188, 52, 42, 0.55);
+}
+
+.ouija-warning {
+  font-size: 0.86rem !important;
+  margin-bottom: 14px !important;
+}
+
+.ouija-answer {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: rgba(231, 219, 195, 0.1);
+  border: 1px dashed rgba(226, 185, 128, 0.45);
+  border-radius: 4px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  color: #f6dfaf;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ouija-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.ouija-questions .btn-secondary {
+  font-size: 0.9rem;
+  padding: 10px 16px;
+}
+
 /* Mobile Touch Controls */
 .mobile-only {
   display: none;

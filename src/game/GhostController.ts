@@ -6,7 +6,7 @@ import type { GhostDefinition, RoomBounds, RoomId } from './types';
 import type { WorldHandles } from './WorldBuilder';
 import type { OccultToolsManager } from './OccultTools';
 
-type ManifestMode = 'none' | 'stare' | 'lunge';
+type ManifestMode = 'none' | 'stare' | 'lunge' | 'ceiling';
 
 export class GhostController {
   private loader = new GLTFLoader();
@@ -27,12 +27,14 @@ export class GhostController {
   public isHunting = false;
   public isManifested = false;
   public playerDetectedDuringHunt = false;
+  public huntWarningActive = false;
 
   private roamTarget = new THREE.Vector3();
   private huntPatrolTarget = new THREE.Vector3();
   private lastKnownPlayerPos: THREE.Vector3 | null = null;
   private eventTimer = 5;
   private huntTimer = 0;
+  private huntWarningTimer = 0;
   private huntCooldown = 22;
   private blinkTimer = 0;
   private blinkVisible = true;
@@ -44,6 +46,10 @@ export class GhostController {
   private mirrorNoticed = false;
   private poltergeistNoticed = false;
   private heartbeatCooldown = 0;
+  private dontLookBackTimer = 0;
+  private dontLookBackStartYaw = 0;
+  private radioStaticCooldown = 0;
+  private dollMovedNoticed = false;
 
   constructor(private scene: THREE.Scene) {
     this.ghostLight = new THREE.PointLight(0x86e8b8, 0, 7.5);
@@ -77,10 +83,12 @@ export class GhostController {
     this.isHunting = false;
     this.isManifested = false;
     this.playerDetectedDuringHunt = false;
+    this.huntWarningActive = false;
     this.manifestMode = 'none';
     this.lastKnownPlayerPos = null;
     this.eventTimer = 4.5;
     this.huntTimer = 0;
+    this.huntWarningTimer = 0;
     this.huntCooldown = 24;
     this.blinkTimer = 0;
     this.blinkVisible = true;
@@ -90,7 +98,11 @@ export class GhostController {
     this.mirrorRevealThreshold = 2.6 + Math.random() * 1.9;
     this.mirrorNoticed = false;
     this.poltergeistNoticed = false;
+    this.dontLookBackTimer = 0;
+    this.radioStaticCooldown = 0;
+    this.dollMovedNoticed = false;
 
+    this.root.rotation.set(0, 0, 0);
     this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
     this.roamTarget.copy(this.root.position);
     this.huntPatrolTarget.copy(this.root.position);
@@ -195,17 +207,47 @@ export class GhostController {
   }
 
   public repelHunt(world: WorldHandles, audio: AudioManager): void {
-    if (!this.isHunting) return;
+    if (!this.isHunting && !this.huntWarningActive) return;
     this.isHunting = false;
+    this.huntWarningActive = false;
+    this.huntWarningTimer = 0;
     this.playerDetectedDuringHunt = false;
     this.huntTimer = 0;
     this.huntCooldown = 36;
     this.root.visible = false;
+    this.root.rotation.z = 0;
     this.setAnimState('idle');
     this.setFrontDoorLocked(world, false);
     this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
     audio.play('scream', 0.85, 1.15);
     audio.play('energy_pulse', 0.8);
+  }
+
+  public triggerCursedHunt(
+    audio: AudioManager,
+    callbacks: { onToast: (msg: string, spooky?: boolean) => void; onLog: (entry: string) => void }
+  ): void {
+    if (this.isHunting || this.huntWarningActive) return;
+    this.huntWarningActive = true;
+    this.huntWarningTimer = 2.6;
+    audio.playDogHowl();
+    audio.play('scream', 0.8);
+    callbacks.onToast(
+      'เพล้ง!! ถ้วยแก้วแตก! หมาหน้าบ้านหอนโหยหวน — วิญญาณพิโรธกำลังจะออกล่า รีบหาที่ซ่อน!',
+      true
+    );
+    callbacks.onLog('ถ้วยแก้วแตกจากกระดานผีถ้วยแก้ว! เกิด Cursed Hunt!');
+  }
+
+  public forceRevealForOuija(audio: AudioManager): void {
+    this.isManifested = true;
+    this.manifestMode = 'stare';
+    this.manifestTimer = 3.2;
+    this.root.rotation.z = 0;
+    this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+    this.root.visible = true;
+    this.ghostLight.intensity = 2.4;
+    audio.play('manifest', 0.9);
   }
 
   private pickRandomPatrolPoint(): THREE.Vector3 {
@@ -244,6 +286,8 @@ export class GhostController {
     playerSanity: number,
     playerSprinting: boolean,
     isUsingMirror: boolean,
+    isBetweenLegs: boolean,
+    activityMultiplier: number,
     world: WorldHandles,
     tools: OccultToolsManager,
     audio: AudioManager,
@@ -261,22 +305,85 @@ export class GhostController {
     const hasMirrorVision = this.ghost.evidence.includes('mirror_vision');
     const hasPoltergeist = this.ghost.evidence.includes('poltergeist');
 
-    // Mirror-Only Spirit Orbs / Phantom require focusing 2.6-4.5s in the haunted room!
+    // Update Haunted Radio glow & periodic static if turned on by ghost
+    world.radioLight.intensity = world.radioOn ? 1.1 + Math.sin(time * 16) * 0.35 : 0;
+    if (world.radioOn && playerRoom !== 'yard') {
+      this.radioStaticCooldown -= dt;
+      if (this.radioStaticCooldown <= 0) {
+        this.radioStaticCooldown = 4.2 + Math.random() * 2.5;
+        if (playerPos.distanceTo(world.radioGroup.position) < 11) {
+          audio.playRadioStatic(1.4);
+        }
+      }
+    }
+
+    // Creepy Thai Dancer Doll turns to stare at player whenever they look away!
+    if (playerRoom !== 'yard') {
+      const dollPos = world.creepyDoll.position;
+      const distDoll = Math.hypot(playerPos.x - dollPos.x, playerPos.z - dollPos.z);
+      if (distDoll < 9.5) {
+        const fwdX = -Math.sin(playerYaw);
+        const fwdZ = -Math.cos(playerYaw);
+        const toDollX = (dollPos.x - playerPos.x) / Math.max(0.01, distDoll);
+        const toDollZ = (dollPos.z - playerPos.z) / Math.max(0.01, distDoll);
+        const dot = fwdX * toDollX + fwdZ * toDollZ;
+        if (dot < -0.15) {
+          // Player has their back turned — doll silently rotates to stare!
+          const targetRot = Math.atan2(playerPos.x - dollPos.x, playerPos.z - dollPos.z);
+          world.creepyDoll.rotation.y = targetRot;
+        } else if (dot > 0.72 && distDoll < 4.5 && !this.dollMovedNoticed && time > 12) {
+          this.dollMovedNoticed = true;
+          audio.play('object_move', 0.45);
+          callbacks.onToast('เอ๊ะ... ตุ๊กตานางรำบนแท่นมันหันหน้ามาจ้องคุณตั้งแต่เมื่อไหร่?!', true);
+        }
+      }
+    }
+
+    // Handle "อย่าหันหลัง!" (Don't Look Back!) Thai taboo countdown
+    if (this.dontLookBackTimer > 0 && !this.isHunting) {
+      this.dontLookBackTimer -= dt;
+      const rawDiff = Math.abs(playerYaw - this.dontLookBackStartYaw) % (Math.PI * 2);
+      const angleDiff = rawDiff > Math.PI ? Math.PI * 2 - rawDiff : rawDiff;
+      if (angleDiff > 1.85) {
+        // Player broke the taboo and looked back!
+        this.dontLookBackTimer = 0;
+        const fwd = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+        this.root.position.set(
+          THREE.MathUtils.clamp(playerPos.x + fwd.x * 1.9, -9.2, 9.2),
+          0.08,
+          THREE.MathUtils.clamp(playerPos.z + fwd.z * 1.9, -9.2, 2.8)
+        );
+        this.root.rotation.z = 0;
+        this.isManifested = true;
+        this.manifestMode = 'stare';
+        this.manifestTimer = 1.8;
+        audio.play('jumpscare', 0.9);
+        audio.play('breath_ear', 1.0);
+        callbacks.onSanityDrop(18);
+        callbacks.onToast('คุณเผลอหันหลังไปตามเสียงเรียก!! เงาร่างผีจ้องประชิดหน้า!', true);
+        callbacks.onLog('เผลอหันหลังตามเสียงเรียกปริศนาจนเสียขวัญหนัก');
+      } else if (this.dontLookBackTimer <= 0) {
+        callbacks.onToast('คุณแข็งใจไม่หันกลับไป... เสียงกระซิบเรียกค่อยๆ จางหายไป', false);
+      }
+    }
+
+    // Mirror / 180° Between-Legs Spirit Vision (180° legs reveals 2x faster!)
     const playerInHaunted = playerRoom === this.hauntedRoom.id;
     const distToHaunted = Math.hypot(
       playerPos.x - this.hauntedRoom.centerX,
       playerPos.z - this.hauntedRoom.centerZ
     );
 
-    if (isUsingMirror && hasMirrorVision && distToHaunted < 9.5) {
-      this.mirrorFocusTimer += dt;
+    const spiritSightActive = isUsingMirror || isBetweenLegs;
+    if (spiritSightActive && hasMirrorVision && distToHaunted < (isBetweenLegs ? 12.5 : 9.5)) {
+      this.mirrorFocusTimer += dt * (isBetweenLegs ? 2.1 : 1.0);
     } else {
       this.mirrorFocusTimer = Math.max(0, this.mirrorFocusTimer - dt * 1.4);
     }
 
     const mirrorRevealed = this.mirrorFocusTimer >= this.mirrorRevealThreshold;
-    const pulseVisible = Math.sin(time * 2.1) > -0.35;
-    this.spiritOrbsGroup.visible = isUsingMirror && hasMirrorVision && mirrorRevealed;
+    const pulseVisible = isBetweenLegs ? true : Math.sin(time * 2.1) > -0.35;
+    this.spiritOrbsGroup.visible = spiritSightActive && hasMirrorVision && mirrorRevealed;
 
     if (this.spiritOrbsGroup.visible) {
       this.spiritOrbs.forEach((orb, idx) => {
@@ -291,17 +398,19 @@ export class GhostController {
         this.mirrorNoticed = true;
         audio.play('presence', 0.75);
         callbacks.onToast(
-          'ผ่านกระจกโบราณ... ดวงไฟและเงาวิญญาณค่อยๆ ลอยเผยตัวขึ้นในห้องนี้!',
+          isBetweenLegs
+            ? 'เมื่อก้มมองลอดหว่างขา... คุณเห็นดวงไฟและร่างอาถรรพ์ลอยอยู่ชัดเจน!'
+            : 'ผ่านกระจกโบราณ... ดวงไฟและเงาวิญญาณค่อยๆ ลอยเผยตัวขึ้นในห้องนี้!',
           true
         );
-        callbacks.onLog(`พบเงาอาถรรพ์ผ่านกระจกโบราณใน${this.hauntedRoom.name}`);
+        callbacks.onLog(`พบเงาอาถรรพ์ผ่านกระจก/ลอดหว่างขาใน${this.hauntedRoom.name}`);
       }
     }
 
-    // Show ghostly silhouette flickering through mirror after focus delay
-    if (isUsingMirror && hasMirrorVision && mirrorRevealed && pulseVisible && !this.isHunting && playerInHaunted) {
+    // Show ghostly silhouette through mirror or between-legs vision
+    if (spiritSightActive && hasMirrorVision && mirrorRevealed && pulseVisible && !this.isHunting && playerInHaunted) {
       this.root.visible = true;
-      this.ghostLight.intensity = 1.6;
+      this.ghostLight.intensity = isBetweenLegs ? 2.1 : 1.6;
     } else if (!this.isHunting && !this.isManifested) {
       this.root.visible = false;
       this.ghostLight.intensity = 0;
@@ -485,8 +594,36 @@ export class GhostController {
         this.isManifested = false;
         this.manifestMode = 'none';
         this.root.visible = false;
+        this.root.rotation.z = 0;
         this.setAnimState('idle');
         this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+      }
+      return;
+    }
+
+    // Handle 2.8s Howling Dog Warning Countdown before Hunt actually begins!
+    if (this.huntWarningActive) {
+      this.huntWarningTimer -= dt;
+      if (this.huntWarningTimer <= 0) {
+        this.huntWarningActive = false;
+        this.isHunting = true;
+        this.playerDetectedDuringHunt = false;
+        this.huntTimer = 16;
+        this.blinkTimer = 0.25;
+        this.blinkVisible = true;
+        this.lastKnownPlayerPos = null;
+        this.huntPatrolTarget = this.pickRandomPatrolPoint();
+        this.root.rotation.z = 0;
+        this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+        this.setFrontDoorLocked(world, true, audio);
+        audio.play('growl', 0.95);
+        audio.play('stinger', 0.85);
+        callbacks.onHuntStateChange(true);
+        callbacks.onToast(
+          'ปัง! ประตูหน้าบ้านกระแทกปิดล็อก! ผีออกล่าแล้ว — รีบเข้าห้องปิดประตู + ดับตะเกียง หรือชูผ้ายันต์ [6]!',
+          true
+        );
+        callbacks.onLog(`ประตูหน้าล็อก! ผีออกล่าจาก${this.hauntedRoom.name}`);
       }
       return;
     }
@@ -510,35 +647,25 @@ export class GhostController {
     const playerInside = playerRoom !== 'yard';
     if (!playerInside) return;
 
-    // Check Hunt trigger
+    // Check Hunt trigger -> starts with 2.8s Thai Midnight Dog Howl omen!
     if (
       this.huntCooldown <= 0 &&
       playerSanity <= this.ghost.huntSanityThreshold &&
       playerRoom !== 'porch' &&
-      Math.random() < dt * 0.14
+      Math.random() < dt * 0.14 * activityMultiplier
     ) {
-      this.isHunting = true;
-      this.playerDetectedDuringHunt = false;
-      this.huntTimer = 16;
-      this.blinkTimer = 0.25;
-      this.blinkVisible = true;
-      this.lastKnownPlayerPos = null;
-      this.huntPatrolTarget = this.pickRandomPatrolPoint();
-      this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
-      this.setFrontDoorLocked(world, true, audio);
-      audio.play('growl', 0.95);
-      audio.play('stinger', 0.85);
-      callbacks.onHuntStateChange(true);
+      this.huntWarningActive = true;
+      this.huntWarningTimer = 2.8;
+      audio.playDogHowl();
       callbacks.onToast(
-        'ปัง! ประตูหน้าบ้านกระแทกปิดล็อก! ผีออกล่าแล้ว — รีบหนีเข้าห้องปิดประตู + ดับตะเกียง หรือใช้ผ้ายันต์ [6]!',
+        'บรู้ววว... หมาหน้าบ้านหอนโหยหวน! ลางร้ายก่อนผีออกล่า — รีบหาห้องซ่อนเดี๋ยวนี้!',
         true
       );
-      callbacks.onLog(`ประตูหน้าล็อก! ผีออกล่าจาก${this.hauntedRoom.name}`);
       return;
     }
 
     // Paranormal Activity Timer (gives ghost active chances to haunt while player waits!)
-    this.eventTimer -= dt * this.ghost.activityRate;
+    this.eventTimer -= dt * this.ghost.activityRate * activityMultiplier;
     if (this.eventTimer <= 0) {
       this.eventTimer = 4.5 + Math.random() * 5.0;
       this.triggerParanormalEvent(
@@ -559,9 +686,11 @@ export class GhostController {
     callbacks: { onHuntStateChange: (hunting: boolean) => void }
   ): void {
     this.isHunting = false;
+    this.huntWarningActive = false;
     this.playerDetectedDuringHunt = false;
     this.huntCooldown = 28;
     this.root.visible = false;
+    this.root.rotation.z = 0;
     this.setAnimState('idle');
     this.setFrontDoorLocked(world, false);
     this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
@@ -587,7 +716,7 @@ export class GhostController {
     const gz = this.root.position.z;
 
     // 1. Poltergeist event (Evidence: poltergeist)
-    if (hasPoltergeist && roll < 0.36) {
+    if (hasPoltergeist && roll < 0.32) {
       this.rockingEnergy = 1.0;
       audio.playSpatial('furniture_scrape', gx, gz, playerPos.x, playerPos.z, 22, 0.9);
       audio.playSpatial('object_drop', gx, gz, playerPos.x, playerPos.z, 22, 0.8);
@@ -615,7 +744,7 @@ export class GhostController {
       this.ghost.evidence.includes('flame_blue') &&
       playerRoom === this.hauntedRoom.id &&
       tools.lanternLit &&
-      roll < 0.54
+      roll < 0.48
     ) {
       tools.lanternLit = false;
       audio.play('breath_ear', 0.9);
@@ -625,9 +754,30 @@ export class GhostController {
       return;
     }
 
-    // 3. Creepy whisper / door knock / floor creak
-    if (roll < 0.74) {
-      const sounds = ['whisper_1', 'whisper_2', 'door_knock', 'floor_creak_1', 'distorted_voice'] as const;
+    // 3. Haunted Vintage Radio turns itself on!
+    if (!world.radioOn && roll < 0.58) {
+      world.radioOn = true;
+      audio.playRadioStatic(2.2);
+      callbacks.onToast('แกรก... ซ่าาา... วิทยุเก่าบนโต๊ะกลางห้องโถงเปิดติดขึ้นเอง!', true);
+      return;
+    }
+
+    // 4. "อย่าหันหลัง!" (Don't Look Back Thai Taboo Trap!)
+    if (this.dontLookBackTimer <= 0 && playerRoom !== 'porch' && roll < 0.72) {
+      this.dontLookBackTimer = 4.0;
+      this.dontLookBackStartYaw = playerYaw;
+      audio.play('whisper_2', 0.95);
+      audio.play('distorted_voice', 0.65);
+      callbacks.onToast(
+        'มีเสียงกระซิบเรียกชื่อคุณมาจากข้างหลัง... (ห้ามหันกลับไปมองเด็ดขาด!)',
+        true
+      );
+      return;
+    }
+
+    // 5. Creepy whisper / door knock / floor creak
+    if (roll < 0.8) {
+      const sounds = ['whisper_1', 'door_knock', 'floor_creak_1'] as const;
       const pick = sounds[Math.floor(Math.random() * sounds.length)];
       audio.playSpatial(pick, gx, gz, playerPos.x, playerPos.z, 22, 0.85);
       if (playerRoom === this.hauntedRoom.id) {
@@ -637,21 +787,35 @@ export class GhostController {
       return;
     }
 
-    // 4. Close-Up Ghost Event (Corner Stare OR Fake-Out Lunge right in front of the player!)
+    // 6. Close-Up Ghost Event: Upside-down Ceiling Hang, Corner Stare, OR Fake-Out Lunge!
     if (playerRoom !== 'yard' && playerRoom !== 'porch') {
       const fwd = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
-      const isLunge = Math.random() < 0.45;
-      const spawnDist = isLunge ? 4.6 : 3.6;
+      const modeRoll = Math.random();
+      const mode: ManifestMode =
+        modeRoll < 0.34 ? 'ceiling' : modeRoll < 0.68 ? 'stare' : 'lunge';
+      const spawnDist = mode === 'lunge' ? 4.6 : mode === 'ceiling' ? 3.2 : 3.6;
       const sx = THREE.MathUtils.clamp(playerPos.x + fwd.x * spawnDist, -9.2, 9.2);
       const sz = THREE.MathUtils.clamp(playerPos.z + fwd.z * spawnDist, -9.2, 2.8);
 
-      this.root.position.set(sx, 0.08, sz);
-      this.isManifested = true;
-      this.manifestMode = isLunge ? 'lunge' : 'stare';
-      this.manifestTimer = isLunge ? 2.4 : 2.1;
+      if (mode === 'ceiling') {
+        this.root.position.set(sx, 3.38, sz);
+        this.root.rotation.z = Math.PI;
+      } else {
+        this.root.position.set(sx, 0.08, sz);
+        this.root.rotation.z = 0;
+      }
 
-      audio.play(isLunge ? 'manifest' : 'shadow_appear', 0.9);
-      if (!isLunge) {
+      this.isManifested = true;
+      this.manifestMode = mode;
+      this.manifestTimer = mode === 'lunge' ? 2.4 : 2.3;
+
+      audio.play(mode === 'lunge' ? 'manifest' : 'shadow_appear', 0.9);
+      if (mode === 'ceiling') {
+        audio.play('presence', 0.9);
+        callbacks.onSanityDrop(13);
+        callbacks.onToast('เงยหน้าสิ... มีร่างห้อยหัวลงมาจากขื่อเพดานจ้องมองคุณอยู่!', true);
+        callbacks.onLog(`ผีโผล่ห้อยหัวลงมาจากเพดานใน${getRoomAt(playerPos.x, playerPos.z).name}`);
+      } else if (mode === 'stare') {
         audio.play('presence', 0.85);
         callbacks.onSanityDrop(12);
         callbacks.onToast('ร่างวิญญาณยืนจ้องคุณเงียบๆ อยู่เบื้องหน้า!', true);

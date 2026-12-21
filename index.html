@@ -156,6 +156,9 @@
           <button id="btn-mobile-mirror" class="mobile-action-btn mirror" type="button">
             <span>ส่องกระจก</span>
           </button>
+          <button id="btn-mobile-legs" class="mobile-action-btn mirror" type="button">
+            <span>ลอดหว่างขา</span>
+          </button>
           <button id="btn-mobile-use" class="mobile-action-btn primary" type="button">
             <span>ใช้ของขลัง</span>
           </button>
@@ -206,9 +209,35 @@
         <span>[WASD] เดิน</span>
         <span>[E] โต้ตอบ/ประตู</span>
         <span>[คลิกซ้าย/F] ใช้ของขลัง</span>
-        <span>[คลิกขวาค้าง] มองลอดหว่างขา</span>
+        <span>[C] ลอดหว่างขา 180°</span>
         <span>[J] สมุดบันทึก</span>
-        <span>[ESC] หยุดพัก</span>
+        <span>[ESC] พัก</span>
+      </div>
+    </div>
+
+    <!-- Phi Thuai Kaeo (Cursed Board) Overlay -->
+    <div id="ouija-overlay" class="screen-overlay hidden">
+      <div class="modal-card ouija-card">
+        <p class="result-badge">ของต้องห้ามกลางเรือน • เสี่ยงถ้วยแก้วแตก!</p>
+        <h2>กระดานผีถ้วยแก้ว</h2>
+        <p class="ouija-warning">
+          แตะขอบถ้วยแก้วแล้วเอ่ยคำถาม... แต่ทุกคำถามจะสูบขวัญอย่างหนัก และหากวิญญาณพิโรธ ถ้วยแก้วจะแตกเกิดการล่าทันที!
+        </p>
+        <div id="ouija-answer" class="ouija-answer">ถ้วยแก้วสั่นไหวเบาๆ รอรับคำถาม...</div>
+        <div class="ouija-questions">
+          <button id="btn-ouija-room" class="btn-secondary" type="button">
+            “ท่านสถิตอยู่ห้องใด?” (-18% ขวัญ)
+          </button>
+          <button id="btn-ouija-evidence" class="btn-secondary" type="button">
+            “เผยลักษณะอาถรรพ์มา 1 อย่าง” (-22% ขวัญ)
+          </button>
+          <button id="btn-ouija-reveal" class="btn-secondary" type="button">
+            “จงปรากฏร่างให้ข้าเห็น!” (-20% ขวัญ)
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-ouija-leave" class="btn-ghost" type="button">กล่าวลาและถอยออก</button>
+        </div>
       </div>
     </div>
 

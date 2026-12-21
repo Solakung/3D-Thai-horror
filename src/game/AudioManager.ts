@@ -210,6 +210,75 @@ export class AudioManager {
     osc.stop(now + 0.48);
   }
 
+  public playDogHowl(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Eerie distant Thai midnight dog howl (b-r-o-o-o-w!)
+    const osc = this.ctx.createOscillator();
+    const sub = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    sub.type = 'sine';
+    filter.type = 'bandpass';
+    filter.frequency.value = 540;
+    filter.Q.value = 4.2;
+
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.65);
+    osc.frequency.exponentialRampToValueAtTime(470, now + 1.5);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 2.5);
+
+    sub.frequency.setValueAtTime(120, now);
+    sub.frequency.exponentialRampToValueAtTime(260, now + 0.65);
+    sub.frequency.exponentialRampToValueAtTime(140, now + 2.5);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.45);
+    g.gain.setValueAtTime(0.24, now + 1.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 2.65);
+
+    osc.connect(filter);
+    sub.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 2.7);
+    sub.stop(now + 2.7);
+  }
+
+  public playRadioStatic(duration = 1.6): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const sampleRate = this.ctx.sampleRate;
+    const len = Math.floor(sampleRate * duration);
+    const buffer = this.ctx.createBuffer(1, len, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.35;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1350;
+    bp.Q.value = 2.0;
+
+    const g = this.ctx.createGain();
+    const now = this.ctx.currentTime;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {

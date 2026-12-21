@@ -9,6 +9,12 @@ export interface WorldHandles {
   rockingChair: THREE.Object3D | null;
   submitTablePos: THREE.Vector3;
   spiritHousePos: THREE.Vector3;
+  ouijaPos: THREE.Vector3;
+  ouijaCup: THREE.Mesh;
+  creepyDoll: THREE.Group;
+  radioGroup: THREE.Group;
+  radioLight: THREE.PointLight;
+  radioOn: boolean;
   houseLights: THREE.PointLight[];
   poltergeistProps: THREE.Object3D[];
 }
@@ -596,6 +602,12 @@ export class WorldBuilder {
       friends.push({ id, name, role, group, lines, lineIndex: 0 });
     }
 
+    // 6. Thai Folklore Props: Phi Thuai Kaeo Board, Creepy Thai Dancer Doll, Old Transistor Radio
+    const ouijaPos = new THREE.Vector3(-0.22, 0.94, -0.2);
+    const ouijaCup = this.addPhiThuaiKaeoBoard(scene, ouijaPos);
+    const creepyDoll = this.addCreepyThaiDoll(scene, -3.2, 0.08, -2.4);
+    const { group: radioGroup, light: radioLight } = this.addVintageRadio(scene, 0.52, 0.94, -0.35);
+
     return {
       colliders,
       doors,
@@ -603,9 +615,165 @@ export class WorldBuilder {
       rockingChair,
       submitTablePos,
       spiritHousePos,
+      ouijaPos,
+      ouijaCup,
+      creepyDoll,
+      radioGroup,
+      radioLight,
+      radioOn: false,
       houseLights,
       poltergeistProps,
     };
+  }
+
+  private addPhiThuaiKaeoBoard(scene: THREE.Scene, pos: THREE.Vector3): THREE.Mesh {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 384;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#e4d5b4';
+      ctx.fillRect(0, 0, 512, 384);
+      ctx.strokeStyle = '#3a1a12';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(14, 14, 484, 356);
+
+      ctx.fillStyle = '#7c1a12';
+      ctx.font = 'bold 30px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ผี ถ้ ว ย แ ก้ ว', 256, 56);
+
+      ctx.fillStyle = '#241710';
+      ctx.font = 'bold 24px serif';
+      ctx.fillText('ใช่     •     ไม่     •     ออก', 256, 102);
+
+      ctx.font = '22px serif';
+      ctx.fillText('ก ข ค ง จ ฉ ช ซ ฌ ญ ฎ ฏ ฐ ฑ', 256, 160);
+      ctx.fillText('ฒ ณ ด ต ถ ท ธ น บ ป ผ ฝ พ ฟ', 256, 206);
+      ctx.fillText('ภ ม ย ร ล ว ศ ษ ส ห ฬ อ ฮ', 256, 252);
+
+      ctx.fillStyle = '#7c1a12';
+      ctx.font = 'bold 26px serif';
+      ctx.fillText('เ ชิ ญ เ ข้ า   —   เ ชิ ญ อ อ ก', 256, 326);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.76, 0.56),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.9,
+        emissive: 0x261209,
+        emissiveIntensity: 0.35,
+      })
+    );
+    board.rotation.x = -Math.PI / 2;
+    board.position.copy(pos);
+    board.userData = { interactType: 'ouija' };
+    scene.add(board);
+
+    // Inverted glass cup (ถ้วยแก้วคว่ำ)
+    const cup = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.068, 0.085, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0xdff5f0,
+        transparent: true,
+        opacity: 0.65,
+        roughness: 0.12,
+        metalness: 0.15,
+      })
+    );
+    cup.position.set(pos.x, pos.y + 0.045, pos.z);
+    cup.userData = { interactType: 'ouija' };
+    scene.add(cup);
+
+    return cup;
+  }
+
+  private addCreepyThaiDoll(scene: THREE.Scene, x: number, y: number, z: number): THREE.Group {
+    // Pedestal stand
+    const stand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.85, 0.45),
+      new THREE.MeshStandardMaterial({ color: 0x321d14, roughness: 0.88 })
+    );
+    stand.position.set(x, y + 0.425, z);
+    scene.add(stand);
+
+    // Thai Dancer Doll (ตุ๊กตานางรำอาถรรพ์ — turns toward player when they look away!)
+    const doll = new THREE.Group();
+    doll.position.set(x, y + 0.86, z);
+
+    const dress = new THREE.Mesh(
+      new THREE.ConeGeometry(0.15, 0.42, 10),
+      new THREE.MeshStandardMaterial({ color: 0x9c2017, roughness: 0.78 })
+    );
+    dress.position.y = 0.21;
+    const sabai = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.22, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xd4a442, metalness: 0.55, roughness: 0.4 })
+    );
+    sabai.position.y = 0.38;
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe6dac8, roughness: 0.7 })
+    );
+    head.position.y = 0.54;
+    // Creepy dark painted eyes facing +Z
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x100807 });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+    eyeL.position.set(-0.028, 0.55, 0.075);
+    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+    eyeR.position.set(0.028, 0.55, 0.075);
+    // Golden Chada (ชฎานางรำ)
+    const chada = new THREE.Mesh(
+      new THREE.ConeGeometry(0.068, 0.24, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd9ad3c, metalness: 0.75, roughness: 0.28 })
+    );
+    chada.position.y = 0.71;
+
+    doll.add(dress, sabai, head, eyeL, eyeR, chada);
+    scene.add(doll);
+    return doll;
+  }
+
+  private addVintageRadio(
+    scene: THREE.Scene,
+    x: number,
+    y: number,
+    z: number
+  ): { group: THREE.Group; light: THREE.PointLight } {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = -0.45;
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.2, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x3d2416, roughness: 0.82 })
+    );
+    body.position.y = 0.1;
+    body.userData = { interactType: 'radio' };
+
+    const grille = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.16, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.95 })
+    );
+    grille.position.set(-0.05, 0.1, 0.082);
+    grille.userData = { interactType: 'radio' };
+
+    const dial = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.09, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0x2e4d3a })
+    );
+    dial.position.set(0.085, 0.12, 0.082);
+    dial.userData = { interactType: 'radio' };
+
+    const light = new THREE.PointLight(0x4eff9c, 0, 2.8);
+    light.position.set(0.08, 0.12, 0.18);
+
+    group.add(body, grille, dial, light);
+    scene.add(group);
+    return { group, light };
   }
 
   private loadTiledTexture(path: string, rx: number, ry: number): THREE.Texture {

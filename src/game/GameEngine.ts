@@ -43,11 +43,19 @@ export class GameEngine {
   private mirrorHeldRight = false;
   private mirrorToggleTool = false;
   private mobileMirrorActive = false;
+  private isBetweenLegs = false;
+  private legsRoll = 0;
   private isFainting = false;
   private faintTimer = 0;
   private lowSanityWarned = false;
   private panicBreathCooldown = 0;
   private spiritPrayLeft = 2;
+  private prayedBeforeEntering = false;
+  private enteredHouseOnce = false;
+  private blessingTimer = 0;
+  private disrespectedShrine = false;
+  private ouijaUses = 0;
+  private ouijaBroken = false;
 
   // Mobile / Touch Input
   private isTouchDevice = false;
@@ -64,7 +72,7 @@ export class GameEngine {
   private raycaster = new THREE.Raycaster();
   private screenCenter = new THREE.Vector2(0, 0);
   private currentInteractTarget: {
-    type: 'door' | 'friend' | 'submit_table' | 'spirit_house';
+    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio';
     id?: string;
     prompt: string;
     shortLabel: string;
@@ -79,6 +87,8 @@ export class GameEngine {
   private elHud = document.getElementById('hud')!;
   private elPause = document.getElementById('pause-overlay')!;
   private elJournal = document.getElementById('journal-overlay')!;
+  private elOuija = document.getElementById('ouija-overlay')!;
+  private elOuijaAnswer = document.getElementById('ouija-answer')!;
   private elResult = document.getElementById('result-overlay')!;
   private elLoading = document.getElementById('loading-status')!;
   private elRoomName = document.getElementById('room-name')!;
@@ -106,6 +116,7 @@ export class GameEngine {
   private elBtnMobileUse = document.getElementById('btn-mobile-use') as HTMLButtonElement;
   private elBtnMobileInteract = document.getElementById('btn-mobile-interact') as HTMLButtonElement;
   private elBtnMobileMirror = document.getElementById('btn-mobile-mirror') as HTMLButtonElement;
+  private elBtnMobileLegs = document.getElementById('btn-mobile-legs') as HTMLButtonElement;
   private elBtnHudPause = document.getElementById('btn-hud-pause') as HTMLButtonElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -224,18 +235,32 @@ export class GameEngine {
     this.mirrorHeldRight = false;
     this.mirrorToggleTool = false;
     this.mobileMirrorActive = false;
+    this.isBetweenLegs = false;
+    this.legsRoll = 0;
     this.isFainting = false;
     this.faintTimer = 0;
     this.lowSanityWarned = false;
     this.panicBreathCooldown = 0;
     this.spiritPrayLeft = 2;
+    this.prayedBeforeEntering = false;
+    this.enteredHouseOnce = false;
+    this.blessingTimer = 0;
+    this.disrespectedShrine = false;
+    this.ouijaUses = 0;
+    this.ouijaBroken = false;
     this.isSprinting = false;
     this.elBtnMobileMirror.classList.remove('active');
+    this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
     this.resetTouchState();
 
-    // Close and unlock all doors for a fresh night
+    // Reset props & doors for a fresh night
+    this.world.ouijaCup.visible = true;
+    this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.045, this.world.ouijaPos.z);
+    this.world.radioOn = false;
+    this.world.radioLight.intensity = 0;
+    this.world.creepyDoll.rotation.y = 0;
     for (const d of this.world.doors) {
       d.isOpen = false;
       d.lockedForHunt = false;
@@ -257,7 +282,7 @@ export class GameEngine {
     if (enterPlaying) {
       this.setPhase('playing');
       this.lockPointer();
-      this.showToast('คืนวันโกนเริ่มขึ้นแล้ว... เข้าไปสืบหาหลักฐาน 3 อย่างในบ้านไม้ร้าง!', false);
+      this.showToast('คืนวันโกนเริ่มขึ้นแล้ว... แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!', false);
     }
   }
 
@@ -267,13 +292,16 @@ export class GameEngine {
     this.elHud.classList.toggle('hidden', phase !== 'playing');
     this.elPause.classList.toggle('hidden', phase !== 'paused');
     this.elJournal.classList.toggle('hidden', phase !== 'journal');
+    this.elOuija.classList.toggle('hidden', phase !== 'ouija');
     this.elResult.classList.toggle('hidden', phase !== 'ended');
     this.elMobileControls.classList.toggle('hidden', !this.isTouchDevice || phase !== 'playing');
 
     if (phase !== 'playing') {
       this.mirrorHeldRight = false;
       this.mobileMirrorActive = false;
+      this.isBetweenLegs = false;
       this.elBtnMobileMirror.classList.remove('active');
+      this.elBtnMobileLegs.classList.remove('active');
       this.elMirrorOverlay.classList.remove('active');
       this.resetTouchState();
       if (document.pointerLockElement === this.canvas) {
@@ -291,6 +319,53 @@ export class GameEngine {
     }
   }
 
+  private askOuija(question: 'room' | 'evidence' | 'reveal'): void {
+    if (this.ouijaBroken) return;
+    this.ouijaUses++;
+
+    const cost = question === 'room' ? 18 : question === 'evidence' ? 22 : 20;
+    this.sanity = Math.max(5, this.sanity - cost);
+    this.audio.play('whisper_2', 0.85);
+    this.audio.play('object_move', 0.7);
+
+    // Move glass cup mysteriously on the table
+    this.world.ouijaCup.position.set(
+      this.world.ouijaPos.x + (Math.random() - 0.5) * 0.42,
+      this.world.ouijaPos.y + 0.045,
+      this.world.ouijaPos.z + (Math.random() - 0.5) * 0.28
+    );
+
+    // Check cup shatter risk (Cursed Hunt!)
+    const shatterRisk = this.ouijaUses >= 3 || this.sanity < 25 || Math.random() < 0.25;
+    if (shatterRisk) {
+      this.ouijaBroken = true;
+      this.world.ouijaCup.visible = false;
+      this.setPhase('playing');
+      this.lockPointer();
+      this.ghostCtrl.triggerCursedHunt(this.audio, {
+        onToast: (m, sp) => this.showToast(m, sp),
+        onLog: (e) => this.addLog(e),
+      });
+      return;
+    }
+
+    if (question === 'room') {
+      const roomName = this.ghostCtrl.hauntedRoom.name;
+      this.elOuijaAnswer.textContent = `ถ้วยแก้วเลื่อนสะกดว่า... “${roomName}”`;
+      this.addLog(`ผีถ้วยแก้วบอกใบ้ห้องสิง: ${roomName}`);
+    } else if (question === 'evidence') {
+      const evId =
+        this.ghostCtrl.ghost.evidence[Math.floor(Math.random() * this.ghostCtrl.ghost.evidence.length)];
+      const evName = getEvidenceById(evId).name;
+      this.elOuijaAnswer.textContent = `ถ้วยแก้วชี้คำใบ้อาถรรพ์... “${evName}”`;
+      this.addLog(`ผีถ้วยแก้วเผยหลักฐาน 1 อย่าง: ${evName}`);
+    } else {
+      this.elOuijaAnswer.textContent = '“จงมองหาข้าในห้องที่ข้าสถิต...”';
+      this.ghostCtrl.forceRevealForOuija(this.audio);
+      this.addLog('อัญเชิญผีเผยร่างผ่านกระดานผีถ้วยแก้ว');
+    }
+  }
+
   private bindUI(): void {
     this.elStartBtn.addEventListener('click', async () => {
       if (!this.assetsReady) return;
@@ -299,10 +374,19 @@ export class GameEngine {
       this.lockPointer();
       this.showToast(
         this.isTouchDevice
-          ? 'จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มด้านขวาใช้ของขลังหรือเปิดประตู'
-          : 'ก้าวเข้าสู่บ้านไม้ร้าง... ลองแวะคุยเพื่อนหน้าศาลหรือเข้าไปข้างในได้เลย',
+          ? 'แวะไหว้ศาลหน้าบ้านก่อนเข้าเรือนนะ! จอยซ้ายเดิน • ปัดขวาหันกล้อง'
+          : 'ก้าวเข้าสู่เขตเรือนร้าง... แวะไหว้ศาลพระภูมิหน้าบ้านก่อนเข้าประตูจะช่วยคุ้มครองขวัญ!',
         false
       );
+    });
+
+    document.getElementById('btn-ouija-room')!.addEventListener('click', () => this.askOuija('room'));
+    document.getElementById('btn-ouija-evidence')!.addEventListener('click', () => this.askOuija('evidence'));
+    document.getElementById('btn-ouija-reveal')!.addEventListener('click', () => this.askOuija('reveal'));
+    document.getElementById('btn-ouija-leave')!.addEventListener('click', () => {
+      this.audio.playRitualChime();
+      this.setPhase('playing');
+      this.lockPointer();
     });
 
     document.getElementById('btn-toggle-guide')!.addEventListener('click', () => {
@@ -522,6 +606,21 @@ export class GameEngine {
       this.audio.playRitualChime();
       this.updateHotbarUI();
     });
+
+    this.elBtnMobileLegs.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.phase !== 'playing' || this.isFainting) return;
+      this.toggleBetweenLegs();
+    });
+  }
+
+  private toggleBetweenLegs(): void {
+    this.isBetweenLegs = !this.isBetweenLegs;
+    this.elBtnMobileLegs.classList.toggle('active', this.isBetweenLegs);
+    this.audio.playRitualChime();
+    if (this.isBetweenLegs) {
+      this.showToast('ก้มมองลอดหว่างขา (กลับหัว 180°) — เห็นร่างวิญญาณไวขึ้น แต่ขวัญจะลดเร็วมาก!', true);
+    }
   }
 
   private bindInputs(): void {
@@ -582,6 +681,9 @@ export class GameEngine {
       if (e.code === 'Escape') {
         if (this.state.phase === 'journal') {
           this.closeJournal();
+        } else if (this.state.phase === 'ouija') {
+          this.setPhase('playing');
+          this.lockPointer();
         } else if (this.state.phase === 'paused') {
           this.setPhase('playing');
           this.lockPointer();
@@ -600,6 +702,8 @@ export class GameEngine {
         this.handleInteract();
       } else if (e.code === 'KeyF') {
         this.useActiveTool();
+      } else if (e.code === 'KeyC') {
+        if (!this.isFainting) this.toggleBetweenLegs();
       }
     });
 
@@ -704,7 +808,16 @@ export class GameEngine {
         this.showToast(line, false);
       }
     } else if (this.currentInteractTarget.type === 'spirit_house') {
-      if (this.spiritPrayLeft > 0) {
+      if (!this.enteredHouseOnce && !this.prayedBeforeEntering) {
+        this.prayedBeforeEntering = true;
+        this.blessingTimer = 90;
+        this.audio.playRitualChime();
+        this.showToast(
+          'คุณพนมมือไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน! ได้รับบัฟ “เจ้าที่คุ้มครอง” ขวัญลดช้าลง 90 วินาที',
+          false
+        );
+        this.addLog('ไหว้ขอขมาศาลพระภูมิก่อนเข้าเรือน (เจ้าที่คุ้มครอง)');
+      } else if (this.spiritPrayLeft > 0) {
         this.spiritPrayLeft--;
         this.sanity = Math.min(100, this.sanity + 30);
         this.lowSanityWarned = false;
@@ -716,6 +829,24 @@ export class GameEngine {
       } else {
         this.showToast('ธูปเทียนหน้าศาลมอดลงแล้ว — พักยืนรอที่ลานศาลเพื่อให้ขวัญค่อยๆ ฟื้นแทน', false);
       }
+    } else if (this.currentInteractTarget.type === 'ouija') {
+      if (this.ouijaBroken) {
+        this.showToast('ถ้วยแก้วแตกเป็นเสี่ยงๆ แล้ว... ใช้งานกระดานผีถ้วยแก้วไม่ได้อีก', true);
+        return;
+      }
+      if (this.ghostCtrl.isHunting || this.ghostCtrl.huntWarningActive) {
+        this.showToast('ตอนนี้ผีกำลังพิโรธ! ไม่ใช่เวลาเล่นผีถ้วยแก้ว!', true);
+        return;
+      }
+      this.elOuijaAnswer.textContent = 'ถ้วยแก้วสั่นไหวเบาๆ รอรับคำถาม...';
+      this.setPhase('ouija');
+    } else if (this.currentInteractTarget.type === 'radio') {
+      this.world.radioOn = !this.world.radioOn;
+      this.audio.playRitualChime();
+      this.showToast(
+        this.world.radioOn ? 'เปิดวิทยุทรานซิสเตอร์เก่า...' : 'ปิดวิทยุทรานซิสเตอร์เก่าแล้ว',
+        false
+      );
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
     }
@@ -999,21 +1130,41 @@ export class GameEngine {
       }
     }
 
-    // Room detection
+    // Room detection + Thai Shrine Respect / Disrespect Rule!
     const room = getRoomAt(this.playerPos.x, this.playerPos.z);
     if (room.id !== this.playerRoom) {
       this.playerRoom = room.id;
       this.elRoomName.textContent = room.name;
       this.elRoomDot.classList.toggle('danger', !room.safe);
+
+      if (!this.enteredHouseOnce && !room.safe && room.id !== 'porch') {
+        this.enteredHouseOnce = true;
+        if (!this.prayedBeforeEntering) {
+          this.disrespectedShrine = true;
+          this.audio.play('presence', 0.75);
+          this.showToast(
+            'คุณเข้าเรือนร้างโดยไม่ไหว้ขอขมาศาลพระภูมิ! อาถรรพ์แรงขึ้นและขวัญจะตกเร็วกว่าปกติ',
+            true
+          );
+          this.addLog('เข้าเรือนโดยไม่ไหว้ขอขมาเจ้าที่ (ผีดุขึ้น)');
+        }
+      }
     }
 
-    // Sanity (ขวัญ) drain inside house / faster in darkness or using mirror
+    if (this.blessingTimer > 0) {
+      this.blessingTimer = Math.max(0, this.blessingTimer - dt);
+    }
+
+    // Sanity (ขวัญ) drain inside house / faster in darkness, mirror, or 180° between-legs!
     if (room.safe) {
       this.sanity = Math.min(100, this.sanity + dt * 1.8);
     } else {
       let drain = this.tools.lanternLit ? 0.58 : 1.5;
       if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.5;
       if (isUsingMirror) drain += 1.65;
+      if (this.isBetweenLegs) drain += 2.35;
+      if (this.blessingTimer > 0) drain *= 0.72;
+      if (this.disrespectedShrine) drain *= 1.25;
       this.sanity = Math.max(0, this.sanity - drain * dt);
     }
 
@@ -1036,6 +1187,7 @@ export class GameEngine {
     }
     if (this.sanity <= 0 && !this.isFainting) {
       this.isFainting = true;
+      this.isBetweenLegs = false;
       this.faintTimer = 3.2;
       this.elFaintOverlay.classList.add('active');
       this.elMirrorOverlay.classList.remove('active');
@@ -1045,23 +1197,32 @@ export class GameEngine {
       return false;
     }
 
-    // Update camera position + subtle "ก้มมองลอดหว่างขา" dip/roll & panic tremor
+    // Update camera position + 180° upside-down "ก้มมองลอดหว่างขา" roll & panic tremor!
     const bob = isMoving ? Math.sin(time * 8.5) * 0.045 : 0;
     const panicShake = lowSanity ? Math.sin(time * 16) * 0.014 : 0;
-    const targetEyeY = isUsingMirror ? 1.18 : 1.65;
+    const targetEyeY = this.isBetweenLegs ? 0.92 : isUsingMirror ? 1.18 : 1.65;
     this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, targetEyeY, Math.min(1, dt * 8));
     this.camera.position.set(this.playerPos.x, this.playerPos.y + bob, this.playerPos.z);
+
+    const targetLegsRoll = this.isBetweenLegs ? Math.PI : 0;
+    this.legsRoll = THREE.MathUtils.lerp(this.legsRoll, targetLegsRoll, Math.min(1, dt * 7.5));
 
     const euler = new THREE.Euler(
       this.pitch + panicShake * 0.5,
       this.yaw,
-      (isUsingMirror ? Math.sin(time * 2.2) * 0.04 : 0) + panicShake,
+      this.legsRoll + (isUsingMirror ? Math.sin(time * 2.2) * 0.04 : 0) + panicShake,
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(euler);
 
-    // Mirror overlay visual
-    this.elMirrorOverlay.classList.toggle('active', isUsingMirror);
+    // Mirror / between-legs overlay visual
+    const mirrorLabel = this.elMirrorOverlay.querySelector('.mirror-label');
+    if (mirrorLabel) {
+      mirrorLabel.textContent = this.isBetweenLegs
+        ? 'ก้มมองลอดหว่างขา (กลับหัว 180°) — กด [C] เพื่อยืนขึ้น'
+        : 'มองผ่านกระจกโบราณ';
+    }
+    this.elMirrorOverlay.classList.toggle('active', isUsingMirror || this.isBetweenLegs);
 
     // Sync serializable local player state
     const lp = this.state.players.local;
@@ -1073,7 +1234,7 @@ export class GameEngine {
     lp.currentRoom = this.playerRoom;
     lp.activeTool = this.tools.activeTool;
     lp.lanternLit = this.tools.lanternLit;
-    lp.isUsingMirror = isUsingMirror;
+    lp.isUsingMirror = isUsingMirror || this.isBetweenLegs;
 
     return isMoving;
   }
@@ -1088,7 +1249,7 @@ export class GameEngine {
 
   private setInteractTarget(
     target: {
-      type: 'door' | 'friend' | 'submit_table' | 'spirit_house';
+      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio';
       id?: string;
       prompt: string;
       shortLabel: string;
@@ -1119,6 +1280,8 @@ export class GameEngine {
     const interactables: THREE.Object3D[] = [
       ...this.world.doors.map((d) => d.mesh),
       ...this.world.friends.map((f) => f.group),
+      this.world.radioGroup,
+      this.world.ouijaCup,
     ];
 
     // Check proximity to camp submit table
@@ -1137,21 +1300,43 @@ export class GameEngine {
       return;
     }
 
-    // Check proximity to Spirit House (ศาลพระภูมิหน้าบ้าน — ไหว้เรียกขวัญ!)
+    // Check proximity to Spirit House (ศาลพระภูมิหน้าบ้าน — ขอขมาก่อนเข้าบ้าน / เรียกขวัญ!)
     const distSpirit = Math.hypot(
       this.playerPos.x - this.world.spiritHousePos.x,
       this.playerPos.z - this.world.spiritHousePos.z
     );
     if (distSpirit < 2.75) {
+      const preEntry = !this.enteredHouseOnce && !this.prayedBeforeEntering;
       this.setInteractTarget({
         type: 'spirit_house',
-        prompt:
-          this.spiritPrayLeft > 0
+        prompt: preEntry
+          ? this.isTouchDevice
+            ? 'ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน (คุ้มครองขวัญ 90 วิ)'
+            : '[E] ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน (ได้บัฟคุ้มครองขวัญ 90 วิ)'
+          : this.spiritPrayLeft > 0
             ? this.isTouchDevice
               ? `ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft})`
               : `[E] ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง)`
             : 'ศาลพระภูมิ (ธูปเทียนหน้าศาลมอดลงแล้ว)',
         shortLabel: 'ไหว้ศาล',
+      });
+      return;
+    }
+
+    // Check proximity to Phi Thuai Kaeo cursed board in Main Hall
+    const distOuija = Math.hypot(
+      this.playerPos.x - this.world.ouijaPos.x,
+      this.playerPos.z - this.world.ouijaPos.z
+    );
+    if (distOuija < 2.15) {
+      this.setInteractTarget({
+        type: 'ouija',
+        prompt: this.ouijaBroken
+          ? 'กระดานผีถ้วยแก้ว (ถ้วยแก้วแตกไปแล้ว!)'
+          : this.isTouchDevice
+            ? 'ลองของเล่นกระดานผีถ้วยแก้ว (เสี่ยงถ้วยแตก!)'
+            : '[E] ลองของเล่นกระดานผีถ้วยแก้ว (ถามคำใบ้ — เสี่ยงถ้วยแตก!)',
+        shortLabel: 'ผีถ้วยแก้ว',
       });
       return;
     }
@@ -1186,6 +1371,22 @@ export class GameEngine {
           });
           return;
         }
+      } else if (ud.interactType === 'radio') {
+        this.setInteractTarget({
+          type: 'radio',
+          prompt: this.isTouchDevice
+            ? `${this.world.radioOn ? 'ปิด' : 'เปิด'}วิทยุทรานซิสเตอร์เก่า`
+            : `[E] ${this.world.radioOn ? 'ปิด' : 'เปิด'}วิทยุทรานซิสเตอร์เก่า`,
+          shortLabel: this.world.radioOn ? 'ปิดวิทยุ' : 'เปิดวิทยุ',
+        });
+        return;
+      } else if (ud.interactType === 'ouija') {
+        this.setInteractTarget({
+          type: 'ouija',
+          prompt: '[E] ลองของเล่นกระดานผีถ้วยแก้ว',
+          shortLabel: 'ผีถ้วยแก้ว',
+        });
+        return;
       }
     }
 
@@ -1194,7 +1395,8 @@ export class GameEngine {
 
   private updateHudCounters(): void {
     const s = Math.round(this.sanity);
-    this.elSanityVal.textContent = s <= 25 ? `${s}% (ขวัญผวา!)` : `${s}%`;
+    const buffTag = this.blessingTimer > 0 ? ' • เจ้าที่คุ้มครอง' : '';
+    this.elSanityVal.textContent = s <= 25 ? `${s}% (ขวัญผวา!)` : `${s}%${buffTag}`;
     this.elSanityFill.style.width = `${s}%`;
 
     const mins = Math.floor(this.state.elapsedSeconds / 60);
@@ -1202,7 +1404,9 @@ export class GameEngine {
     this.elClock.textContent = `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} น.`;
 
     const checkedCount = Object.values(this.state.checkedEvidence).filter(Boolean).length;
-    if (this.ghostCtrl.isHunting) {
+    if (this.ghostCtrl.huntWarningActive) {
+      this.elObjective.textContent = 'บรู้ววว! หมาหอนเตือนแล้ว — รีบวิ่งเข้าห้องปิดประตู + ดับตะเกียง!';
+    } else if (this.ghostCtrl.isHunting) {
       if (this.ghostCtrl.playerDetectedDuringHunt) {
         this.elObjective.textContent =
           'ผีเห็นคุณแล้ว! รีบหนีเข้าห้องปิดประตู + ดับตะเกียง หรือชูผ้ายันต์ [6]!';
@@ -1262,6 +1466,7 @@ export class GameEngine {
           }
         );
 
+        const activityMult = this.disrespectedShrine ? 1.25 : 1.0;
         this.ghostCtrl.update(
           dt,
           time,
@@ -1271,6 +1476,8 @@ export class GameEngine {
           this.sanity,
           this.isSprinting,
           isUsingMirror,
+          this.isBetweenLegs,
+          activityMult,
           this.world,
           this.tools,
           this.audio,
@@ -1289,6 +1496,10 @@ export class GameEngine {
             },
             onHuntStateChange: (hunting) => {
               this.state.isHunting = hunting;
+              if (hunting) {
+                this.isBetweenLegs = false;
+                this.elBtnMobileLegs.classList.remove('active');
+              }
               this.elHuntOverlay.classList.toggle('active', hunting);
             },
           }
