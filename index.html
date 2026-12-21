@@ -59,6 +59,10 @@
 
         <!-- Live Saved Profile Stats Bar -->
         <div class="lobby-stats-bar" id="lobby-stats-bar">
+          <div class="lobby-stat-chip gold">
+            <span class="stat-label">ค่าครู (เบี้ยแก้)</span>
+            <strong id="stat-coins">🐚 60</strong>
+          </div>
           <div class="lobby-stat-chip">
             <span class="stat-label">ออกล่า</span>
             <strong id="stat-nights">0 คืน</strong>
@@ -105,7 +109,7 @@
             <div class="lobby-option-list" id="lobby-difficulty-list"></div>
 
             <div class="lobby-section-label" style="margin-top: 12px">
-              <span>แก๊งวัยรุ่นหน้าศาล (พร้อมขยาย Co-op 4 คน)</span>
+              <span>แก๊งวัยรุ่นในตำหนัก (พร้อมขยาย Co-op 4 คน)</span>
             </div>
             <div class="squad-row compact" id="squad-slots">
               <div class="squad-slot filled">
@@ -113,7 +117,7 @@
                 <span class="slot-name" id="lobby-local-slot-name">ผู้ล่าท้าผี #1</span>
               </div>
               <div class="squad-slot npc">
-                <span class="slot-role">เฝ้าศาล</span>
+                <span class="slot-role">จัดย่าม</span>
                 <span class="slot-name">น้ำฟ้า</span>
               </div>
               <div class="squad-slot npc">
@@ -121,7 +125,7 @@
                 <span class="slot-name">บาส</span>
               </div>
               <div class="squad-slot npc">
-                <span class="slot-role">ดูต้นทาง</span>
+                <span class="slot-role">อ่านตำรา</span>
                 <span class="slot-name">มายด์</span>
               </div>
             </div>
@@ -129,10 +133,12 @@
         </div>
 
         <div class="title-actions">
-          <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
-          <button id="btn-start-tutorial" class="btn-tutorial">🕯️ ฝึกทำพิธีกับหลวงพี่</button>
-          <button id="btn-open-bestiary" class="btn-secondary">📖 ทำเนียบผี (<span id="btn-bestiary-count">0/6</span>)</button>
-          <button id="btn-toggle-guide" class="btn-secondary">📜 คู่มือการเล่น</button>
+          <button id="btn-enter-tamnak" class="btn-primary">🏛️ เข้าตำหนักพ่อครู (3D)</button>
+          <button id="btn-start-game" class="btn-tutorial">🔥 ออกล่าทันที</button>
+          <button id="btn-open-tamnak-shop" class="btn-secondary">🧿 เช่าบูชาของขลัง</button>
+          <button id="btn-start-tutorial" class="btn-secondary">🕯️ ฝึกกับหลวงพี่</button>
+          <button id="btn-open-bestiary" class="btn-ghost">📖 ทำเนียบ (<span id="btn-bestiary-count">0/6</span>)</button>
+          <button id="btn-toggle-guide" class="btn-ghost">📜 คู่มือการเล่น</button>
           <button id="btn-open-settings-lobby" class="btn-ghost">⚙ ตั้งค่า</button>
         </div>
 
@@ -168,6 +174,13 @@
           <button id="btn-mute" class="hud-mini-btn" title="เปิด/ปิดเสียง">เสียง: เปิด</button>
           <button id="btn-hud-pause" class="hud-mini-btn mobile-only" title="หยุดพัก">พัก</button>
         </div>
+        <div class="hud-buffs-row" id="hud-buffs-row">
+          <button id="btn-use-elixir" class="hud-elixir-btn hidden" type="button" title="พรมน้ำมนต์ปลอบขวัญ (+35% ขวัญ)">
+            🧪 [H] น้ำมนต์ (<span id="elixir-count">0</span>)
+          </button>
+          <span id="hud-takrut-badge" class="hud-charm-badge hidden">🧿 ตะกรุดกันตาย</span>
+          <span id="hud-oil-badge" class="hud-charm-badge hidden">🪔 น้ำมันเสก</span>
+        </div>
       </div>
 
       <!-- Center crosshair + interact prompt -->
@@ -195,6 +208,20 @@
           <button id="btn-mobile-use" class="mobile-action-btn primary" type="button">
             <span>ใช้ของขลัง</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Tamnak Pho Khru 3D Safe-House Hub Bar (visible only in phase === 'hub') -->
+      <div id="tamnak-hub-bar" class="hidden">
+        <div class="hub-bar-info">
+          <span class="hub-bar-title">🏛️ ตำหนักพ่อครู • ห้องพักเตรียมตัว (พร้อมรองรับ Co-op 4 คน)</span>
+          <span class="hub-bar-sub">
+            [WASD] เดินสำรวจ • โต๊ะขันครูกลางห้อง: เช่าบูชาของขลัง • บอร์ดซ้าย: เลือกคืน • โต๊ะขวา: ทำเนียบผี • ประตูหลัง: ออกล่า!
+          </span>
+        </div>
+        <div class="hub-bar-actions">
+          <span class="hub-coins-pill" id="hub-coins-pill">🐚 60 เบี้ยแก้</span>
+          <button id="btn-hub-to-menu" class="hud-mini-btn" type="button">กลับหน้าเมนู</button>
         </div>
       </div>
 
@@ -639,6 +666,51 @@
       </div>
     </div>
 
+    <!-- Tamnak Pho Khru Occult Shop Modal (โต๊ะขันครู — เช่าบูชาของขลัง & เครื่องรางถาวร) -->
+    <div id="tamnak-shop-modal" class="screen-overlay hidden">
+      <div class="modal-card tamnak-shop-card">
+        <div class="bestiary-header">
+          <div>
+            <p class="title-eyebrow" style="margin-bottom: 2px">ยกขันครู • เช่าบูชาด้วยเบี้ยแก้ที่ได้หลังจบแต่ละคืน</p>
+            <h2>🏛️ โต๊ะขันครู — ตำหนักพ่อครู</h2>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px">
+            <span class="hub-coins-pill" id="shop-coins-pill">🐚 60 เบี้ยแก้</span>
+            <button id="btn-close-tamnak-shop" class="btn-close" aria-label="ปิดโต๊ะขันครู">✕ ปิด</button>
+          </div>
+        </div>
+
+        <div class="tamnak-shop-hero">
+          <img
+            src="assets/textures/pho_khru_portrait.jpg"
+            alt="พ่อครู"
+            class="pho-khru-avatar"
+          />
+          <div class="tamnak-hero-text">
+            <h3>พ่อครูประจำตำหนัก</h3>
+            <p id="shop-pho-khru-quote">
+              “มาเถิดลูกหลาน... ก่อนเข้าเรือนร้าง จงจัดขันครูพกของขลังและบูชาเครื่องรางติดกายไว้ ยิ่งคืนอาถรรพ์แรงเท่าไหร่ ยิ่งได้เบี้ยแก้ตอบแทนมากเท่านั้น”
+            </p>
+          </div>
+        </div>
+
+        <div class="tamnak-section-title">1. ของขลังพกเสริมเข้าเรือน (ใช้ในคืนถัดไป — จัดลงย่ามอัตโนมัติ)</div>
+        <div id="tamnak-consumables-grid" class="tamnak-grid"></div>
+
+        <div class="tamnak-section-title">2. เครื่องรางลงอาคม (ปลดล็อกติดตัวถาวรทุกคืน!)</div>
+        <div id="tamnak-charms-grid" class="tamnak-grid charms"></div>
+
+        <div class="guide-modal-footer">
+          <button id="btn-shop-start-hunt" class="btn-primary" type="button">
+            🔥 ออกเดินทางสู่เรือนร้างเลย!
+          </button>
+          <button id="btn-close-tamnak-shop-bottom" class="btn-secondary" type="button">
+            ปิดโต๊ะขันครู
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- End / Result Modal -->
     <div id="result-overlay" class="screen-overlay hidden">
       <div class="modal-card result-card">
@@ -648,7 +720,8 @@
         <div id="result-details" class="result-details"></div>
         <div class="modal-actions">
           <button id="btn-play-again" class="btn-primary">ล่าท้าผีคืนต่อไป (สุ่มผีใหม่)</button>
-          <button id="btn-back-lobby" class="btn-ghost">กลับหน้า Lobby</button>
+          <button id="btn-result-tamnak" class="btn-tutorial">🏛️ กลับตำหนักพ่อครู (เช่าบูชา)</button>
+          <button id="btn-back-lobby" class="btn-ghost">กลับหน้าเมนู</button>
         </div>
       </div>
     </div>

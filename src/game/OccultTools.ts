@@ -405,6 +405,8 @@ export class OccultToolsManager {
   }
 
   private evidenceSpeedMult = 1.0;
+  public blessedOilActive = false;
+  public blessedOilShieldLeft = 0;
 
   public setActiveTool(id: ToolId): void {
     this.activeTool = id;
@@ -416,15 +418,20 @@ export class OccultToolsManager {
   public resetAll(loadout?: {
     extraIncense: number;
     extraHolyWater: number;
+    extraPowder?: number;
     extraYant: number;
     evidenceSpeedMult: number;
+    blessedOil?: boolean;
   }): void {
     this.evidenceSpeedMult = loadout?.evidenceSpeedMult ?? 1.0;
+    this.blessedOilActive = Boolean(loadout?.blessedOil);
+    this.blessedOilShieldLeft = this.blessedOilActive ? 1 : 0;
+    this.lanternLight.distance = this.blessedOilActive ? 21.0 : 14.5;
     this.counts = {
       lantern: 1,
       incense: 3 + (loadout?.extraIncense ?? 0),
       holy_water: 2 + (loadout?.extraHolyWater ?? 0),
-      powder: 3,
+      powder: 3 + (loadout?.extraPowder ?? 0),
       mirror: 1,
       yant: 2 + (loadout?.extraYant ?? 0),
     };
@@ -802,7 +809,8 @@ export class OccultToolsManager {
       }
     } else {
       // Normal warm candle/oil-lantern glow
-      const baseIntensity = this.activeTool === 'lantern' ? 3.2 : 1.75;
+      const baseIntensity =
+        (this.activeTool === 'lantern' ? 3.2 : 1.75) * (this.blessedOilActive ? 1.25 : 1.0);
       this.lanternLight.intensity = baseIntensity + Math.sin(time * 9.2) * 0.14;
       this.lanternLight.color.setHex(0xffaa52);
       this.lanternFlameMat.color.setHex(0xffca6b);

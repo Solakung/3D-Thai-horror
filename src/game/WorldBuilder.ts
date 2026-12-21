@@ -39,6 +39,15 @@ export interface WorldHandles {
   monkGuide: THREE.Group;
   monkLight: THREE.PointLight;
   monkBeacon: THREE.Mesh;
+  tamnakGroup: THREE.Group;
+  tamnakOrigin: THREE.Vector3;
+  tamnakColliders: ColliderBox[];
+  tamnakShopPos: THREE.Vector3;
+  tamnakBoardPos: THREE.Vector3;
+  tamnakBestiaryPos: THREE.Vector3;
+  tamnakDepartPos: THREE.Vector3;
+  tamnakMonkPos: THREE.Vector3;
+  tamnakFriends: NpcFriend[];
 }
 
 export class WorldBuilder {
@@ -412,6 +421,14 @@ export class WorldBuilder {
       oldBedModel,
       antiqueChestModel,
       thaiMonkModel,
+      phoKhruModel,
+      ruesiHeadModel,
+      pedestalTrayModel,
+      thaiGarlandModel,
+      flowerDecorModel,
+      holyBowlPropModel,
+      mirrorPropModel,
+      powderPropModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -435,6 +452,14 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/old_bed.glb', 1.16),
       this.loadNormalized('assets/models/antique_chest.glb', 0.72),
       this.loadNormalized('assets/models/thai_monk.glb', 1.72),
+      this.loadNormalized('assets/models/pho_khru.glb', 1.74),
+      this.loadNormalized('assets/models/ruesi_head.glb', 0.56),
+      this.loadNormalized('assets/models/pedestal_tray.glb', 0.26),
+      this.loadNormalized('assets/models/thai_garland.glb', 0.22),
+      this.loadNormalized('assets/models/flower_decor.glb', 0.72),
+      this.loadNormalized('assets/models/holy_bowl.glb', 0.2),
+      this.loadNormalized('assets/models/hand_mirror.glb', 0.3),
+      this.loadNormalized('assets/models/powder_sack.glb', 0.24),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -876,6 +901,39 @@ export class WorldBuilder {
       thaiMonkModel
     );
 
+    // Bonus garland offering at the outdoor Spirit House
+    if (thaiGarlandModel) {
+      const spGarland = thaiGarlandModel.clone();
+      spGarland.position.set(spiritHousePos.x + 0.32, 1.38, spiritHousePos.z + 0.56);
+      spGarland.rotation.y = 0.6;
+      scene.add(spGarland);
+    }
+
+    // 11. Walkable 3D Tamnak Pho Khru (ตำหนักพ่อครู — Safe-House & Co-op Gathering Hub!)
+    const tamnak = this.buildTamnakHub(scene, wallWoodMat, darkBeamMat, floorMat, {
+      phoKhruModel,
+      ruesiHeadModel,
+      pedestalTrayModel,
+      thaiGarlandModel,
+      flowerDecorModel,
+      buddhaWoodModel,
+      incenseBowlModel,
+      candleModel,
+      lanternModel,
+      woodenTableModel,
+      paintedChairModel,
+      antiqueChestModel,
+      vintageRadioModel,
+      ghostJarModel,
+      holyBowlPropModel,
+      mirrorPropModel,
+      powderPropModel,
+      thaiMonkModel,
+      deliaModel,
+      theoModel,
+      noraModel,
+    });
+
     return {
       colliders,
       doors,
@@ -903,6 +961,479 @@ export class WorldBuilder {
       monkGuide,
       monkLight,
       monkBeacon,
+      ...tamnak,
+    };
+  }
+
+  private buildTamnakHub(
+    scene: THREE.Scene,
+    wallWoodMat: THREE.Material,
+    darkBeamMat: THREE.Material,
+    floorMat: THREE.Material,
+    models: {
+      phoKhruModel: THREE.Group | null;
+      ruesiHeadModel: THREE.Group | null;
+      pedestalTrayModel: THREE.Group | null;
+      thaiGarlandModel: THREE.Group | null;
+      flowerDecorModel: THREE.Group | null;
+      buddhaWoodModel: THREE.Group | null;
+      incenseBowlModel: THREE.Group | null;
+      candleModel: THREE.Group | null;
+      lanternModel: THREE.Group | null;
+      woodenTableModel: THREE.Group | null;
+      paintedChairModel: THREE.Group | null;
+      antiqueChestModel: THREE.Group | null;
+      vintageRadioModel: THREE.Group | null;
+      ghostJarModel: THREE.Group | null;
+      holyBowlPropModel: THREE.Group | null;
+      mirrorPropModel: THREE.Group | null;
+      powderPropModel: THREE.Group | null;
+      thaiMonkModel: THREE.Group | null;
+      deliaModel: THREE.Group | null;
+      theoModel: THREE.Group | null;
+      noraModel: THREE.Group | null;
+    }
+  ): {
+    tamnakGroup: THREE.Group;
+    tamnakOrigin: THREE.Vector3;
+    tamnakColliders: ColliderBox[];
+    tamnakShopPos: THREE.Vector3;
+    tamnakBoardPos: THREE.Vector3;
+    tamnakBestiaryPos: THREE.Vector3;
+    tamnakDepartPos: THREE.Vector3;
+    tamnakMonkPos: THREE.Vector3;
+    tamnakFriends: NpcFriend[];
+  } {
+    const ox = 60;
+    const oz = 0;
+    const tamnakOrigin = new THREE.Vector3(ox, 0, oz);
+    const tamnakGroup = new THREE.Group();
+    tamnakGroup.position.set(ox, 0, oz);
+    tamnakGroup.visible = false;
+
+    const tamnakColliders: ColliderBox[] = [
+      // Outer teak room walls (10m wide x 9m deep: local X -5..5, Z -4.5..4.5)
+      { minX: ox - 5.4, maxX: ox + 5.4, minZ: oz - 4.8, maxZ: oz - 4.25 }, // North
+      { minX: ox - 5.4, maxX: ox + 5.4, minZ: oz + 4.25, maxZ: oz + 4.8 }, // South
+      { minX: ox - 5.4, maxX: ox - 4.75, minZ: oz - 4.8, maxZ: oz + 4.8 }, // West
+      { minX: ox + 4.75, maxX: ox + 5.4, minZ: oz - 4.8, maxZ: oz + 4.8 }, // East
+      // Altar & central offering table colliders
+      { minX: ox - 2.4, maxX: ox + 2.4, minZ: oz - 4.4, maxZ: oz - 2.35 },
+      { minX: ox - 1.05, maxX: ox + 1.05, minZ: oz - 1.75, maxZ: oz - 0.55 },
+      // East bestiary study table
+      { minX: ox + 3.2, maxX: ox + 4.8, minZ: oz - 1.35, maxZ: oz + 0.75 },
+    ];
+
+    // Floor, Ceiling, & Dark Teak Walls
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.16, 9.2), floorMat);
+    floor.position.y = 0;
+    tamnakGroup.add(floor);
+
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.16, 9.2), darkBeamMat);
+    ceil.position.y = 3.65;
+    tamnakGroup.add(ceil);
+
+    // Traditional crimson & gold Thai ritual carpet runner down the center
+    const carpet = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 6.8),
+      new THREE.MeshStandardMaterial({ color: 0x5c1410, roughness: 0.92 })
+    );
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.set(0, 0.088, 0.5);
+    tamnakGroup.add(carpet);
+
+    const carpetTrim = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.44, 6.94),
+      new THREE.MeshStandardMaterial({ color: 0xc29336, roughness: 0.65, metalness: 0.35 })
+    );
+    carpetTrim.rotation.x = -Math.PI / 2;
+    carpetTrim.position.set(0, 0.084, 0.5);
+    tamnakGroup.add(carpetTrim);
+
+    const mkWall = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallWoodMat);
+      m.position.set(x, y, z);
+      tamnakGroup.add(m);
+    };
+    mkWall(10.2, 3.6, 0.22, 0, 1.85, -4.5);
+    mkWall(10.2, 3.6, 0.22, 0, 1.85, 4.5);
+    mkWall(0.22, 3.6, 9.2, -5.0, 1.85, 0);
+    mkWall(0.22, 3.6, 9.2, 5.0, 1.85, 0);
+
+    // Teak corner & ceiling beams
+    for (const bx of [-4.8, 0, 4.8]) {
+      for (const bz of [-4.3, 4.3]) {
+        if (bx === 0) continue;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.6, 0.26), darkBeamMat);
+        pillar.position.set(bx, 1.85, bz);
+        tamnakGroup.add(pillar);
+      }
+    }
+    for (const bz of [-2.4, 0.2, 2.8]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.2, 0.22), darkBeamMat);
+      beam.position.set(0, 3.45, bz);
+      tamnakGroup.add(beam);
+    }
+
+    // Warm, cozy candlelit Tamnak lighting (inviting safe-house contrast to haunted house!)
+    const mainWarm = new THREE.PointLight(0xffb45c, 2.5, 16, 1.3);
+    mainWarm.position.set(0, 3.1, 0.4);
+    tamnakGroup.add(mainWarm);
+
+    const altarGlow = new THREE.PointLight(0xff8c2b, 2.8, 9, 1.4);
+    altarGlow.position.set(0, 2.15, -2.85);
+    tamnakGroup.add(altarGlow);
+
+    const boardLamp = new THREE.PointLight(0xffcf82, 1.8, 7, 1.5);
+    boardLamp.position.set(-3.9, 2.45, 0.2);
+    tamnakGroup.add(boardLamp);
+
+    const eastLamp = new THREE.PointLight(0xffbe6e, 1.6, 7, 1.5);
+    eastLamp.position.set(3.5, 2.35, -0.3);
+    tamnakGroup.add(eastLamp);
+
+    const doorLamp = new THREE.PointLight(0xffb662, 1.7, 7, 1.5);
+    doorLamp.position.set(0, 2.65, 3.6);
+    tamnakGroup.add(doorLamp);
+
+    // Marigold Flower Drapes (พวงดอกดาวเรืองห้อยคาน) overhead!
+    if (models.flowerDecorModel) {
+      for (const [fx, fz] of [
+        [-2.2, -2.35],
+        [0, -2.35],
+        [2.2, -2.35],
+        [0, 2.8],
+      ]) {
+        const fl = models.flowerDecorModel.clone();
+        fl.position.set(fx, 2.68, fz);
+        fl.scale.multiplyScalar(1.35);
+        tamnakGroup.add(fl);
+      }
+    }
+
+    // --- STATION 1 (NORTH): หิ้งเศียรพระฤาษี & พ่อครู & โต๊ะขันครูเช่าบูชาของขลัง ---
+    const altarBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.95, 1.15), darkBeamMat);
+    altarBase.position.set(0, 0.55, -3.72);
+    const altarTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.52, 0.72), darkBeamMat);
+    altarTop.position.set(0, 1.28, -3.9);
+    tamnakGroup.add(altarBase, altarTop);
+
+    // Framed Sacred Red Yant Cloth banner behind the Ruesi altar
+    const yantTex = this.texLoader.load('assets/textures/yant_cloth.png');
+    yantTex.colorSpace = THREE.SRGBColorSpace;
+    const yantWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.25, 1.65),
+      new THREE.MeshStandardMaterial({
+        map: yantTex,
+        transparent: true,
+        alphaTest: 0.15,
+        emissive: 0x380c06,
+        roughness: 0.85,
+      })
+    );
+    yantWall.position.set(0, 2.45, -4.36);
+    tamnakGroup.add(yantWall);
+
+    // Real 3D เศียรพระฤาษี (Ruesi Head / Pho Kae Mask) on top center of the master altar!
+    if (models.ruesiHeadModel) {
+      const ruesi = models.ruesiHeadModel.clone();
+      ruesi.position.set(0, 1.54, -3.88);
+      ruesi.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_shop' };
+      });
+      tamnakGroup.add(ruesi);
+    }
+
+    // Wooden Buddha & Sealed Ghost Jar flanking the Ruesi altar
+    if (models.buddhaWoodModel) {
+      const bClone = models.buddhaWoodModel.clone();
+      bClone.position.set(-1.12, 1.03, -3.82);
+      bClone.rotation.y = Math.PI;
+      bClone.scale.multiplyScalar(0.82);
+      tamnakGroup.add(bClone);
+    }
+    if (models.ghostJarModel) {
+      const jarClone = models.ghostJarModel.clone();
+      jarClone.position.set(1.18, 1.03, -3.78);
+      jarClone.scale.multiplyScalar(0.8);
+      tamnakGroup.add(jarClone);
+    }
+
+    // Gleaming Gold Pedestal Trays (พานทองขันครู) + Thai Garlands + Incense & Candles on altar
+    if (models.pedestalTrayModel) {
+      for (const tx of [-0.52, 0.52]) {
+        const tr = models.pedestalTrayModel.clone();
+        tr.position.set(tx, 1.03, -3.42);
+        tamnakGroup.add(tr);
+      }
+    }
+    if (models.thaiGarlandModel) {
+      for (const [gx, gz, rot] of [
+        [-0.52, -3.42, 0.3],
+        [0.52, -3.42, -0.4],
+      ]) {
+        const g = models.thaiGarlandModel.clone();
+        g.position.set(gx, 1.24, gz);
+        g.rotation.y = rot;
+        tamnakGroup.add(g);
+      }
+    }
+    if (models.incenseBowlModel) {
+      const ab = models.incenseBowlModel.clone();
+      ab.position.set(0, 1.03, -3.38);
+      tamnakGroup.add(ab);
+    }
+    if (models.candleModel) {
+      for (const [cx, cy, cz] of [
+        [-1.35, 1.03, -3.32],
+        [1.35, 1.03, -3.32],
+        [-0.78, 1.54, -3.75],
+        [0.78, 1.54, -3.75],
+      ]) {
+        const cd = models.candleModel.clone();
+        cd.position.set(cx, cy, cz);
+        tamnakGroup.add(cd);
+      }
+    }
+
+    // Real 3D พ่อครู (Pho Khru) standing beside the Ruesi Altar!
+    if (models.phoKhruModel) {
+      const phoKhru = models.phoKhruModel.clone();
+      phoKhru.position.set(-1.95, 0.08, -2.55);
+      phoKhru.rotation.y = 0.42;
+      phoKhru.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_shop' };
+      });
+      tamnakGroup.add(phoKhru);
+    }
+
+    // Central Offering & Occult Shop Table (โต๊ะขันครู & เช่าบูชาของขลัง)
+    if (models.woodenTableModel) {
+      const shopTable = models.woodenTableModel.clone();
+      shopTable.position.set(0, 0.08, -1.15);
+      shopTable.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_shop' };
+      });
+      tamnakGroup.add(shopTable);
+    }
+    if (models.pedestalTrayModel) {
+      const mainTray = models.pedestalTrayModel.clone();
+      mainTray.position.set(0, 0.93, -1.15);
+      mainTray.scale.multiplyScalar(1.22);
+      mainTray.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_shop' };
+      });
+      tamnakGroup.add(mainTray);
+    }
+    if (models.thaiGarlandModel) {
+      const tableGarland = models.thaiGarlandModel.clone();
+      tableGarland.position.set(0, 1.19, -1.15);
+      tableGarland.rotation.y = 0.5;
+      tamnakGroup.add(tableGarland);
+    }
+    // Display real 3D occult tools for sale right on the offering table!
+    if (models.lanternModel) {
+      const tl = models.lanternModel.clone();
+      tl.position.set(-0.62, 0.93, -1.25);
+      tamnakGroup.add(tl);
+    }
+    if (models.holyBowlPropModel) {
+      const tb = models.holyBowlPropModel.clone();
+      tb.position.set(0.56, 0.93, -1.25);
+      tamnakGroup.add(tb);
+    }
+    if (models.powderPropModel) {
+      const tp = models.powderPropModel.clone();
+      tp.position.set(0.45, 0.93, -0.92);
+      tamnakGroup.add(tp);
+    }
+    if (models.mirrorPropModel) {
+      const tm = models.mirrorPropModel.clone();
+      tm.position.set(-0.46, 0.95, -0.92);
+      tm.rotation.x = Math.PI / 2;
+      tamnakGroup.add(tm);
+    }
+
+    // --- STATION 2 (WEST WALL): บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด / Co-op 4 คน) ---
+    const boardGroup = new THREE.Group();
+    boardGroup.position.set(-4.84, 1.75, 0.2);
+    boardGroup.rotation.y = Math.PI / 2;
+    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.45, 0.08), darkBeamMat);
+    const boardCork = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.18, 1.28),
+      new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.95 })
+    );
+    boardCork.position.z = 0.045;
+    const coverTex = this.texLoader.load('assets/textures/lobby_cover.jpg');
+    coverTex.colorSpace = THREE.SRGBColorSpace;
+    const photoHouse = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.58),
+      new THREE.MeshStandardMaterial({ map: coverTex, roughness: 0.7 })
+    );
+    photoHouse.position.set(-0.48, 0.14, 0.052);
+    photoHouse.rotation.z = 0.04;
+
+    const notePaper = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.78),
+      new THREE.MeshStandardMaterial({ color: 0xe3d3b1, roughness: 0.9 })
+    );
+    notePaper.position.set(0.56, 0.04, 0.052);
+    notePaper.rotation.z = -0.03;
+
+    boardGroup.add(boardFrame, boardCork, photoHouse, notePaper);
+    boardGroup.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_board' };
+    });
+    tamnakGroup.add(boardGroup);
+
+    // --- STATION 3 (EAST WALL): โต๊ะตำราทำเนียบผี & วิทยุเก่า ---
+    if (models.woodenTableModel) {
+      const studyTable = models.woodenTableModel.clone();
+      studyTable.position.set(4.0, 0.08, -0.3);
+      studyTable.rotation.y = Math.PI / 2;
+      studyTable.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_bestiary' };
+      });
+      tamnakGroup.add(studyTable);
+    }
+    const grimoire = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.07, 0.34),
+      new THREE.MeshStandardMaterial({
+        color: 0xdcc59b,
+        emissive: 0x4d2e10,
+        emissiveIntensity: 0.65,
+        roughness: 0.7,
+      })
+    );
+    grimoire.position.set(3.92, 0.96, -0.3);
+    grimoire.rotation.y = -0.25;
+    grimoire.userData = { interactType: 'tamnak_bestiary' };
+    tamnakGroup.add(grimoire);
+
+    if (models.vintageRadioModel) {
+      const rClone = models.vintageRadioModel.clone();
+      rClone.position.set(4.05, 0.93, 0.25);
+      rClone.rotation.y = -Math.PI / 2 - 0.3;
+      tamnakGroup.add(rClone);
+    }
+    if (models.antiqueChestModel) {
+      const ch = models.antiqueChestModel.clone();
+      ch.position.set(4.1, 0.08, -2.5);
+      ch.rotation.y = -Math.PI / 2;
+      tamnakGroup.add(ch);
+    }
+    if (models.candleModel) {
+      const cs = models.candleModel.clone();
+      cs.position.set(3.92, 0.93, -0.78);
+      tamnakGroup.add(cs);
+    }
+
+    // --- STATION 4 (SOUTH WALL): ประตูไม้ออกเดินทางสู่เรือนร้าง & หลวงพี่ ---
+    const exitDoorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 2.55, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x3e2212, roughness: 0.82 })
+    );
+    exitDoorMesh.position.set(0, 1.35, 4.34);
+    exitDoorMesh.userData = { interactType: 'tamnak_depart' };
+    tamnakGroup.add(exitDoorMesh);
+
+    // Golden handle & protective red yant above exit doorway
+    const doorYant = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.45, 0.6),
+      new THREE.MeshStandardMaterial({
+        map: yantTex,
+        transparent: true,
+        alphaTest: 0.15,
+        emissive: 0x380c06,
+      })
+    );
+    doorYant.position.set(0, 2.98, 4.35);
+    doorYant.rotation.y = Math.PI;
+    tamnakGroup.add(doorYant);
+
+    // Luang Phi (หลวงพี่) waiting inside Tamnak to offer ritual training!
+    const tamnakMonkPos = new THREE.Vector3(ox + 2.05, 0.08, oz + 2.95);
+    if (models.thaiMonkModel) {
+      const hubMonk = models.thaiMonkModel.clone();
+      hubMonk.position.set(2.05, 0.08, 2.95);
+      hubMonk.rotation.y = -2.45;
+      hubMonk.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.userData = { interactType: 'tamnak_tutorial' };
+      });
+      tamnakGroup.add(hubMonk);
+    }
+
+    // Teen Squad hanging out inside Tamnak Pho Khru (Co-op-ready hangout!)
+    const tamnakFriends: NpcFriend[] = [];
+    const hubFriendSpecs: [THREE.Object3D | null, string, string, string, number, number, number, string[]][] = [
+      [
+        models.deliaModel,
+        'hub_delia',
+        'น้ำฟ้า',
+        'จัดย่ามของขลัง',
+        -2.65,
+        2.35,
+        2.35,
+        [
+          'น้ำฟ้า: "พ่อครูให้เบี้ยแก้ติดตัวไว้ตั้งแต่แรกเลยนะ ไปดูโต๊ะขันครูกลางตำหนักสิ มีน้ำมนต์ปลอบขวัญกับตะกรุดด้วย!"',
+          'น้ำฟ้า: "ถ้าอยากเปลี่ยนระดับความยากหรือสายความถนัด เดินไปดูที่บอร์ดคดีฝั่งซ้ายมือได้เลยนะ"',
+        ],
+      ],
+      [
+        models.theoModel,
+        'hub_theo',
+        'บาส',
+        'เตรียมตัวออกล่า',
+        -3.1,
+        -1.9,
+        0.95,
+        [
+          'บาส: "ตะกรุดโทนพ่อครูโคตรเจ๋ง! พกติดตัวไว้ถาวร ถ้าโดนผีจับตอน Hunt มันจะขาดรับเคราะห์แทน 1 ครั้งต่อคืนเลยนะเว้ย!"',
+          'บาส: "พร้อมออกลุยเมื่อไหร่ก็เดินไปที่ประตูไม้ด้านหลังเลย!"',
+        ],
+      ],
+      [
+        models.noraModel,
+        'hub_nora',
+        'มายด์',
+        'อ่านทำเนียบผี',
+        2.65,
+        -1.65,
+        -1.05,
+        [
+          'มายด์: "ถ้าอยากทบทวนวิธีใช้ของขลังก่อนไปลุยจริง คุยกับหลวงพี่ตรงข้างประตูได้เลยนะ"',
+          'มายด์: "แวะเปิดตำราบนโต๊ะฝั่งขวาดูได้นะ ว่าพวกเราปลดล็อกผีไปกี่ตนแล้ว"',
+        ],
+      ],
+    ];
+
+    for (const [m, id, name, role, fx, fz, rot, lines] of hubFriendSpecs) {
+      if (!m) continue;
+      const g = new THREE.Group();
+      g.position.set(fx, 0.08, fz);
+      g.rotation.y = rot;
+      g.add(m.clone());
+      g.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'tamnak_friend', friendId: id };
+        }
+      });
+      tamnakGroup.add(g);
+      tamnakFriends.push({ id, name, role, group: g, lines, lineIndex: 0 });
+    }
+
+    scene.add(tamnakGroup);
+
+    return {
+      tamnakGroup,
+      tamnakOrigin,
+      tamnakColliders,
+      tamnakShopPos: new THREE.Vector3(ox, 0.9, oz - 1.15),
+      tamnakBoardPos: new THREE.Vector3(ox - 4.4, 1.6, oz + 0.2),
+      tamnakBestiaryPos: new THREE.Vector3(ox + 3.9, 0.9, oz - 0.3),
+      tamnakDepartPos: new THREE.Vector3(ox, 1.4, oz + 4.15),
+      tamnakMonkPos,
+      tamnakFriends,
     };
   }
 

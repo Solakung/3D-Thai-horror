@@ -820,6 +820,14 @@ export class GhostController {
       tools.lanternLit &&
       roll < 0.48
     ) {
+      if (tools.blessedOilShieldLeft > 0) {
+        tools.blessedOilShieldLeft--;
+        audio.play('breath_ear', 0.75);
+        audio.playRitualChime();
+        callbacks.onToast('ลมอาถรรพ์พัดวูบ! แต่น้ำมันตะเกียงเสกสว่างวาบป้องกันเปลวไฟไม่ให้ดับได้!', false);
+        callbacks.onLog('น้ำมันตะเกียงเสกช่วยกันผีเป่าไฟตะเกียงดับ');
+        return;
+      }
       tools.lanternLit = false;
       audio.play('breath_ear', 0.9);
       callbacks.onSanityDrop(7);

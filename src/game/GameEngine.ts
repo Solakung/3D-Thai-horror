@@ -17,6 +17,8 @@ import {
   getLoadoutConfig,
   LOADOUTS,
   ProfileManager,
+  TAMNAK_CHARMS,
+  TAMNAK_CONSUMABLES,
 } from './ProfileManager';
 import type {
   EvidenceId,
@@ -136,7 +138,12 @@ export class GameEngine {
   private lightningFlashTimer = 0;
   private thunderPendingTimer = 0;
 
-  // Luang Ta Story Tutorial Mode state
+  // Active Tamnak consumables & permanent charms for current night
+  private elixirLeft = 0;
+  private takrutActive = false;
+  private hubModalOpen = false;
+
+  // Luang Phi Story Tutorial Mode state
   private isTutorial = false;
   private tutorialStep = 0;
   private tutorialMirrorTimer = 0;
@@ -168,7 +175,13 @@ export class GameEngine {
       | 'wardrobe'
       | 'buddha_altar'
       | 'pickup_tool'
-      | 'monk_guide';
+      | 'monk_guide'
+      | 'tamnak_shop'
+      | 'tamnak_board'
+      | 'tamnak_bestiary'
+      | 'tamnak_depart'
+      | 'tamnak_tutorial'
+      | 'tamnak_friend';
     id?: string;
     toolType?: 'incense' | 'holy_water' | 'yant';
     toolIndex?: number;
@@ -196,6 +209,22 @@ export class GameEngine {
   private elBestiaryGrid = document.getElementById('bestiary-grid')!;
   private elSettings = document.getElementById('settings-overlay')!;
   private elGuideModal = document.getElementById('guide-modal')!;
+  private elTamnakShop = document.getElementById('tamnak-shop-modal')!;
+  private elShopCoinsPill = document.getElementById('shop-coins-pill')!;
+  private elShopQuote = document.getElementById('shop-pho-khru-quote')!;
+  private elShopConsumables = document.getElementById('tamnak-consumables-grid')!;
+  private elShopCharms = document.getElementById('tamnak-charms-grid')!;
+  private elTamnakHubBar = document.getElementById('tamnak-hub-bar')!;
+  private elHubCoinsPill = document.getElementById('hub-coins-pill')!;
+  private elEnterTamnakBtn = document.getElementById('btn-enter-tamnak') as HTMLButtonElement;
+  private elUseElixirBtn = document.getElementById('btn-use-elixir') as HTMLButtonElement;
+  private elElixirCount = document.getElementById('elixir-count')!;
+  private elTakrutBadge = document.getElementById('hud-takrut-badge')!;
+  private elOilBadge = document.getElementById('hud-oil-badge')!;
+  private elHotbar = document.getElementById('hotbar')!;
+  private elSanityBox = document.querySelector<HTMLElement>('.sanity-box')!;
+  private elHudJournalBtn = document.getElementById('btn-hud-journal')!;
+  private elHudControlsTip = document.querySelector<HTMLElement>('.hud-controls-tip')!;
   private elTutorialBanner = document.getElementById('tutorial-banner')!;
   private elTutorialStepPill = document.getElementById('tutorial-step-pill')!;
   private elTutorialDialogue = document.getElementById('tutorial-dialogue')!;
@@ -339,6 +368,7 @@ export class GameEngine {
   public async boot(): Promise<void> {
     this.elStartBtn.disabled = true;
     this.elStartTutorialBtn.disabled = true;
+    this.elEnterTamnakBtn.disabled = true;
     this.world = await this.worldBuilder.build(this.scene, (msg) => {
       this.elLoading.textContent = msg;
     });
@@ -348,11 +378,52 @@ export class GameEngine {
     await this.startNewNight(false, false);
 
     this.assetsReady = true;
-    this.elLoading.textContent = 'เรือนร้างพร้อมแล้ว — คลิกเพื่อเริ่มคืนล่าท้าผี หรือฝึกทำพิธีกับหลวงพี่';
+    this.elLoading.textContent = 'ตำหนักพ่อครูและเรือนร้างพร้อมแล้ว — เข้าตำหนักเพื่อเตรียมของขลัง หรือออกล่าทันที!';
     this.elStartBtn.disabled = false;
     this.elStartTutorialBtn.disabled = false;
+    this.elEnterTamnakBtn.disabled = false;
 
     this.animate();
+  }
+
+  private updateCharmHud(): void {
+    const showInPlay = this.state.phase === 'playing';
+    this.elElixirCount.textContent = String(this.elixirLeft);
+    this.elUseElixirBtn.classList.toggle('hidden', !showInPlay || this.elixirLeft <= 0);
+    this.elTakrutBadge.classList.toggle('hidden', !showInPlay || !this.takrutActive);
+    this.elOilBadge.classList.toggle('hidden', !showInPlay || !this.tools.blessedOilActive);
+  }
+
+  public async enterTamnakHub(): Promise<void> {
+    if (!this.assetsReady) return;
+    this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+    this.renderLobbyUI();
+    await this.audio.init();
+    this.applySettings();
+
+    this.isTutorial = false;
+    this.hubModalOpen = false;
+    this.world.monkGuide.visible = false;
+    this.world.tamnakGroup.visible = true;
+    this.playerPos.set(this.world.tamnakOrigin.x, 1.65, this.world.tamnakOrigin.z + 2.35);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.camera.fov = 70;
+    this.camera.updateProjectionMatrix();
+    this.tools.handGroup.visible = false;
+    this.tools.leftHandGroup.visible = false;
+    this.tools.lanternLight.intensity = 0;
+
+    this.elRoomName.textContent = '🏛️ ตำหนักพ่อครู (เขตปลอดภัย)';
+    this.elRoomDot.classList.remove('danger');
+    this.elObjective.textContent =
+      'เดินสำรวจตำหนัก: โต๊ะขันครูกลางห้อง (เช่าบูชา) • บอร์ดซ้าย (ปรับคืน) • ประตูหลัง (ออกล่า!)';
+    this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
+    this.setInteractTarget(null);
+    this.setPhase('hub');
+    this.lockPointer();
+    this.audio.playRitualChime();
+    this.showToast('ยินดีต้อนรับสู่ตำหนักพ่อครู — เดินไปที่โต๊ะขันครูกลางห้องเพื่อเช่าบูชาของขลังได้เลย!', false);
   }
 
   private setTutorialStep(step: number): void {
@@ -363,7 +434,7 @@ export class GameEngine {
     this.elTutorialTask.textContent = `ภารกิจ: ${this.isTouchDevice ? def.taskTouch : def.taskDesktop}`;
     this.monkTargetPos.set(def.monkPos[0], def.monkPos[1], def.monkPos[2]);
 
-    // When Luang Ta leads player to Storage Room wardrobe (step 5), gently open the storage door!
+    // When Luang Phi leads player to Storage Room wardrobe (step 5), gently open the storage door!
     if (this.tutorialStep === 5) {
       const storageDoor = this.world.doors.find((d) => d.id === 'storage');
       if (storageDoor) storageDoor.isOpen = true;
@@ -381,10 +452,27 @@ export class GameEngine {
   public async startNewNight(enterPlaying = true, tutorialMode = false): Promise<void> {
     const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
     const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
+    const charms = this.profileMgr.getCharmModifiers();
+    const stash =
+      enterPlaying && !tutorialMode
+        ? this.profileMgr.consumeStashForRun()
+        : {
+            extraIncense: 0,
+            extraHolyWater: 0,
+            extraPowder: 0,
+            extraYant: 0,
+            holyElixir: 0,
+            blessedOil: 0,
+          };
 
     this.isTutorial = tutorialMode;
+    this.hubModalOpen = false;
     this.tutorialStep = 0;
     this.tutorialMirrorTimer = 0;
+    this.elixirLeft = tutorialMode ? 0 : stash.holyElixir;
+    this.takrutActive = !tutorialMode && charms.hasTakrut;
+    this.world.tamnakGroup.visible = false;
+
     this.state = this.createInitialState();
     if (tutorialMode) {
       this.state.ghostId = 'nang_tani';
@@ -455,7 +543,7 @@ export class GameEngine {
       d.pivot.rotation.y = d.closedAngle;
     }
 
-    // Show & place Luang Ta 3D Monk Guide only in Tutorial Mode
+    // Show & place Luang Phi 3D Monk Guide only in Tutorial Mode
     this.world.monkGuide.visible = tutorialMode;
     if (tutorialMode) {
       const startPos = TUTORIAL_STEPS[0].monkPos;
@@ -468,13 +556,20 @@ export class GameEngine {
     this.tools.resetAll(
       tutorialMode
         ? { extraIncense: 2, extraHolyWater: 1, extraYant: 1, evidenceSpeedMult: 3.2 }
-        : loadout
+        : {
+            extraIncense: loadout.extraIncense + charms.bonusIncense + stash.extraIncense,
+            extraHolyWater: loadout.extraHolyWater + charms.bonusHolyWater + stash.extraHolyWater,
+            extraPowder: stash.extraPowder,
+            extraYant: loadout.extraYant + charms.bonusYant + stash.extraYant,
+            evidenceSpeedMult: loadout.evidenceSpeedMult * charms.evidenceSpeedMult,
+            blessedOil: stash.blessedOil > 0,
+          }
     );
     this.ghostCtrl.tutorialSafeMode = tutorialMode;
     this.ghostCtrl.configureRun(
       diff.huntDurationSec,
       diff.huntSpeedMult,
-      tutorialMode ? 2.6 : loadout.mirrorSpeedMult
+      tutorialMode ? 2.6 : loadout.mirrorSpeedMult * charms.mirrorSpeedMult
     );
     const ghostDef = getGhostById(this.state.ghostId);
     const fixedHall = tutorialMode
@@ -485,12 +580,16 @@ export class GameEngine {
 
     this.elHuntOverlay.classList.remove('active');
     this.elMirrorOverlay.classList.remove('active');
+    this.elRoomName.textContent = 'ลานหน้าบ้าน (เขตปลอดภัย)';
+    this.elRoomDot.classList.remove('danger');
     this.updateHotbarUI();
     this.renderJournalUI();
     this.renderEventLog();
 
     if (enterPlaying) {
       this.setPhase('playing');
+      this.updateCharmHud();
+      this.renderLobbyUI();
       this.lockPointer();
       if (tutorialMode) {
         this.audio.playRitualChime();
@@ -499,8 +598,13 @@ export class GameEngine {
           false
         );
       } else {
+        const perks: string[] = [];
+        if (this.takrutActive) perks.push('🧿 ตะกรุดกันตาย');
+        if (this.elixirLeft > 0) perks.push(`🧪 น้ำมนต์ x${this.elixirLeft}`);
+        if (this.tools.blessedOilActive) perks.push('🪔 น้ำมันเสก');
+        const perkSuffix = perks.length > 0 ? ` • พกติดตัว: ${perks.join(' ')}` : '';
         this.showToast(
-          `${diff.name} (${diff.badge}) • ${loadout.name} — แวะไหว้ศาลพระภูมิก่อนเข้าเรือนร้างด้วยนะ!`,
+          `${diff.name} (${diff.badge}) • ${loadout.name}${perkSuffix}`,
           false
         );
       }
@@ -509,15 +613,39 @@ export class GameEngine {
 
   private setPhase(phase: MultiplayerReadyGameState['phase']): void {
     this.state.phase = phase;
+    const inHub = phase === 'hub';
+    const inPlay = phase === 'playing';
+    const active3d = inHub || inPlay;
+
     this.elTitle.classList.toggle('hidden', phase !== 'title');
-    this.elHud.classList.toggle('hidden', phase !== 'playing');
+    this.elHud.classList.toggle('hidden', !active3d);
     this.elPause.classList.toggle('hidden', phase !== 'paused');
     this.elJournal.classList.toggle('hidden', phase !== 'journal');
     this.elOuija.classList.toggle('hidden', phase !== 'ouija');
     this.elResult.classList.toggle('hidden', phase !== 'ended');
-    this.elMobileControls.classList.toggle('hidden', !this.isTouchDevice || phase !== 'playing');
+    this.elMobileControls.classList.toggle('hidden', !this.isTouchDevice || !active3d);
 
-    if (phase !== 'playing') {
+    // Toggle Hub-specific vs Investigation-specific HUD elements
+    this.elTamnakHubBar.classList.toggle('hidden', !inHub);
+    this.elHotbar.classList.toggle('hidden', !inPlay);
+    this.elSanityBox.classList.toggle('hidden', !inPlay);
+    this.elClock.classList.toggle('hidden', !inPlay);
+    this.elHudJournalBtn.classList.toggle('hidden', !inPlay);
+    this.elHudControlsTip.classList.toggle('hidden', !inPlay);
+    this.elBtnMobileUse.classList.toggle('hidden', !inPlay);
+    this.elBtnMobileMirror.classList.toggle('hidden', !inPlay);
+    this.elBtnMobileLegs.classList.toggle('hidden', !inPlay);
+    if (!inPlay) {
+      this.elTutorialBanner.classList.add('hidden');
+    } else if (this.isTutorial) {
+      this.elTutorialBanner.classList.remove('hidden');
+    }
+    if (this.world) {
+      this.world.tamnakGroup.visible = inHub;
+    }
+    this.updateCharmHud();
+
+    if (!active3d) {
       this.mirrorHeldRight = false;
       this.mobileMirrorActive = false;
       this.isBetweenLegs = false;
@@ -730,6 +858,48 @@ export class GameEngine {
       this.renderLobbyUI();
     });
 
+    this.elEnterTamnakBtn.addEventListener('click', () => {
+      void this.enterTamnakHub();
+    });
+
+    document.getElementById('btn-open-tamnak-shop')!.addEventListener('click', () => {
+      this.openTamnakShop();
+    });
+
+    document.getElementById('btn-close-tamnak-shop')!.addEventListener('click', () => {
+      this.closeTamnakShop();
+    });
+
+    document.getElementById('btn-close-tamnak-shop-bottom')!.addEventListener('click', () => {
+      this.closeTamnakShop();
+    });
+
+    document.getElementById('btn-shop-start-hunt')!.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      this.closeTamnakShop(false);
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      this.renderLobbyUI();
+      await this.audio.init();
+      this.applySettings();
+      await this.startNewNight(true, false);
+    });
+
+    document.getElementById('btn-hub-to-menu')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hubModalOpen = false;
+      this.renderLobbyUI();
+      this.setPhase('title');
+    });
+
+    this.elUseElixirBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.useHolyElixir();
+    });
+
+    document.getElementById('btn-result-tamnak')!.addEventListener('click', () => {
+      void this.enterTamnakHub();
+    });
+
     document.getElementById('btn-open-bestiary')!.addEventListener('click', () => {
       this.renderBestiaryUI();
       this.elBestiary.classList.remove('hidden');
@@ -737,6 +907,10 @@ export class GameEngine {
 
     document.getElementById('btn-close-bestiary')!.addEventListener('click', () => {
       this.elBestiary.classList.add('hidden');
+      if (this.state.phase === 'hub') {
+        this.hubModalOpen = false;
+        this.lockPointer();
+      }
     });
 
     const openSettings = () => {
@@ -906,12 +1080,123 @@ export class GameEngine {
       });
     });
 
-    // Click canvas to re-acquire pointer lock during desktop gameplay
+    // Click canvas to re-acquire pointer lock during desktop gameplay or 3D Tamnak Hub
     this.canvas.addEventListener('click', () => {
-      if (this.state.phase === 'playing' && !this.pointerLocked && !this.isTouchDevice) {
+      if (
+        (this.state.phase === 'playing' || (this.state.phase === 'hub' && !this.hubModalOpen)) &&
+        !this.pointerLocked &&
+        !this.isTouchDevice
+      ) {
         this.lockPointer();
       }
     });
+  }
+
+  private openTamnakShop(): void {
+    if (this.state.phase === 'hub') {
+      this.hubModalOpen = true;
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+    }
+    this.renderTamnakShopUI();
+    this.elTamnakShop.classList.remove('hidden');
+  }
+
+  private closeTamnakShop(relockIfHub = true): void {
+    this.elTamnakShop.classList.add('hidden');
+    if (this.state.phase === 'hub') {
+      this.hubModalOpen = false;
+      this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
+      if (relockIfHub) this.lockPointer();
+    }
+  }
+
+  private renderTamnakShopUI(): void {
+    const p = this.profileMgr.profile;
+    this.elShopCoinsPill.textContent = `🐚 ${p.meritCoins} เบี้ยแก้`;
+    this.elHubCoinsPill.textContent = `🐚 ${p.meritCoins} เบี้ยแก้`;
+
+    this.elShopConsumables.innerHTML = '';
+    for (const item of TAMNAK_CONSUMABLES) {
+      const count = p.stash[item.id];
+      const full = count >= item.maxStack;
+      const canAfford = p.meritCoins >= item.cost;
+      const card = document.createElement('div');
+      card.className = `tamnak-item-card${count > 0 ? ' owned' : ''}`;
+      card.innerHTML = `
+        <div class="tamnak-item-head">
+          <span class="tamnak-item-name">${item.icon} ${item.name}</span>
+          <span class="tamnak-item-badge">ในย่าม: ${count}/${item.maxStack}</span>
+        </div>
+        <div class="tamnak-item-desc">${item.desc}</div>
+        <button type="button" class="tamnak-buy-btn" ${full || !canAfford ? 'disabled' : ''}>
+          ${full ? '✓ เต็มย่ามแล้ว' : `เช่าบูชา • 🐚 ${item.cost} เบี้ยแก้`}
+        </button>
+      `;
+      card.querySelector('button')!.addEventListener('click', () => {
+        const res = this.profileMgr.buyConsumable(item.id);
+        if (res.ok) {
+          this.audio.playRitualChime();
+          this.elShopQuote.textContent = `“สาธุ... พ่อครูลงอาคมกำกับ ${item.name} ใส่ย่ามไว้ให้แล้ว พกติดกายไปให้ดี”`;
+          this.renderLobbyUI();
+          this.renderTamnakShopUI();
+        }
+      });
+      this.elShopConsumables.appendChild(card);
+    }
+
+    this.elShopCharms.innerHTML = '';
+    for (const charm of TAMNAK_CHARMS) {
+      const lv = this.profileMgr.getCharmLevel(charm.id);
+      const maxed = lv >= charm.maxLevel;
+      const nextCost = maxed ? 0 : charm.costs[lv];
+      const canAfford = p.meritCoins >= nextCost;
+      const badgeText =
+        charm.maxLevel === 1
+          ? maxed
+            ? '✓ บูชาติดตัวแล้ว'
+            : 'ยังไม่ครอบครอง'
+          : `Lv.${lv} / ${charm.maxLevel}`;
+      const card = document.createElement('div');
+      card.className = `tamnak-item-card${lv > 0 ? ' owned' : ''}`;
+      card.innerHTML = `
+        <div class="tamnak-item-head">
+          <span class="tamnak-item-name">${charm.icon} ${charm.name}</span>
+          <span class="tamnak-item-badge">${badgeText}</span>
+        </div>
+        <div class="tamnak-item-desc">${charm.desc}</div>
+        <button type="button" class="tamnak-buy-btn" ${maxed || !canAfford ? 'disabled' : ''}>
+          ${maxed ? '✓ ลงอาคมสูงสุดแล้ว' : `ยกขันครูบูชา • 🐚 ${nextCost} เบี้ยแก้`}
+        </button>
+      `;
+      card.querySelector('button')!.addEventListener('click', () => {
+        const res = this.profileMgr.buyCharm(charm.id);
+        if (res.ok) {
+          this.audio.playRitualChime();
+          this.elShopQuote.textContent = `“ดีมากลูกหลาน... ${charm.name} จะคุ้มครองโยมติดตัวไปทุกคืนนับจากนี้!”`;
+          this.renderLobbyUI();
+          this.renderTamnakShopUI();
+        }
+      });
+      this.elShopCharms.appendChild(card);
+    }
+  }
+
+  private useHolyElixir(): void {
+    if (this.state.phase !== 'playing' || this.elixirLeft <= 0 || this.isFainting || this.isJumpscaring) {
+      return;
+    }
+    this.elixirLeft--;
+    this.sanity = Math.min(100, this.sanity + 35);
+    this.lowSanityWarned = false;
+    this.audio.playRitualChime();
+    this.updateCharmHud();
+    this.showToast(
+      `คุณพรมน้ำมนต์ปลอบขวัญ... จิตใจสงบนิ่งขึ้นทันที (+35% ขวัญ • เหลือ ${this.elixirLeft} ขวด)`,
+      false
+    );
+    this.addLog('ใช้น้ำมนต์ปลอบขวัญฟื้นสติฉุกเฉิน (+35% ขวัญ)');
   }
 
   private syncSettingsUI(): void {
@@ -949,12 +1234,14 @@ export class GameEngine {
     this.elLobbyLocalSlotName.textContent = p.playerName;
 
     // Stats bar
+    const elCoins = document.getElementById('stat-coins');
     const elNights = document.getElementById('stat-nights');
     const elWins = document.getElementById('stat-wins');
     const elStreak = document.getElementById('stat-streak');
     const elBestiary = document.getElementById('stat-bestiary');
     const elBestiaryBtnCount = document.getElementById('btn-bestiary-count');
 
+    if (elCoins) elCoins.textContent = `🐚 ${p.meritCoins}`;
     if (elNights) elNights.textContent = `${p.nightsPlayed} คืน`;
     if (elWins) elWins.textContent = `${p.nightsWon} คืน`;
     if (elStreak) elStreak.textContent = `${p.currentStreak}`;
@@ -1092,7 +1379,7 @@ export class GameEngine {
     this.elJoystickZone.addEventListener(
       'touchstart',
       (e) => {
-        if (this.state.phase !== 'playing') return;
+        if (this.state.phase !== 'playing' && this.state.phase !== 'hub') return;
         e.preventDefault();
         e.stopPropagation();
         const t = e.changedTouches[0];
@@ -1138,7 +1425,7 @@ export class GameEngine {
     this.canvas.addEventListener(
       'touchstart',
       (e) => {
-        if (this.state.phase !== 'playing') return;
+        if (this.state.phase !== 'playing' && this.state.phase !== 'hub') return;
         e.preventDefault();
         for (const t of Array.from(e.changedTouches)) {
           if (this.lookTouchId === null && t.identifier !== this.joystickTouchId) {
@@ -1155,7 +1442,7 @@ export class GameEngine {
     this.canvas.addEventListener(
       'touchmove',
       (e) => {
-        if (this.state.phase !== 'playing' || this.lookTouchId === null) return;
+        if ((this.state.phase !== 'playing' && this.state.phase !== 'hub') || this.lookTouchId === null) return;
         e.preventDefault();
         for (const t of Array.from(e.changedTouches)) {
           if (t.identifier === this.lookTouchId) {
@@ -1195,7 +1482,7 @@ export class GameEngine {
 
     this.elBtnMobileInteract.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.state.phase === 'playing') {
+      if (this.state.phase === 'playing' || this.state.phase === 'hub') {
         this.handleInteract();
       }
     });
@@ -1240,7 +1527,10 @@ export class GameEngine {
     });
 
     document.addEventListener('mousemove', (e) => {
-      if (this.state.phase !== 'playing' || !this.pointerLocked || this.isJumpscaring) return;
+      const canLook =
+        (this.state.phase === 'playing' && !this.isJumpscaring) ||
+        (this.state.phase === 'hub' && !this.hubModalOpen);
+      if (!canLook || !this.pointerLocked) return;
       const sens = 0.0022 * this.profileMgr.profile.settings.sensitivity;
       this.yaw -= e.movementX * sens;
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.25, 1.25);
@@ -1263,7 +1553,7 @@ export class GameEngine {
     });
 
     document.addEventListener('contextmenu', (e) => {
-      if (this.state.phase === 'playing') e.preventDefault();
+      if (this.state.phase === 'playing' || this.state.phase === 'hub') e.preventDefault();
     });
 
     document.addEventListener('keydown', (e) => {
@@ -1281,6 +1571,10 @@ export class GameEngine {
       }
 
       if (e.code === 'Escape') {
+        if (!this.elTamnakShop.classList.contains('hidden')) {
+          this.closeTamnakShop();
+          return;
+        }
         if (!this.elGuideModal.classList.contains('hidden')) {
           this.elGuideModal.classList.add('hidden');
           return;
@@ -1291,6 +1585,10 @@ export class GameEngine {
         }
         if (!this.elBestiary.classList.contains('hidden')) {
           this.elBestiary.classList.add('hidden');
+          if (this.state.phase === 'hub') {
+            this.hubModalOpen = false;
+            this.lockPointer();
+          }
           return;
         }
         if (this.state.phase === 'journal') {
@@ -1301,6 +1599,13 @@ export class GameEngine {
         } else if (this.state.phase === 'paused') {
           this.setPhase('playing');
           this.lockPointer();
+        }
+        return;
+      }
+
+      if (this.state.phase === 'hub' && !this.hubModalOpen) {
+        if (e.code === 'KeyE') {
+          this.handleInteract();
         }
         return;
       }
@@ -1316,6 +1621,8 @@ export class GameEngine {
         this.handleInteract();
       } else if (e.code === 'KeyF') {
         this.useActiveTool();
+      } else if (e.code === 'KeyH') {
+        this.useHolyElixir();
       } else if (e.code === 'KeyC') {
         if (!this.isFainting) this.toggleBetweenLegs();
       }
@@ -1544,6 +1851,31 @@ export class GameEngine {
         };
         this.showToast(`เก็บ${names[tt]}คืนใส่ย่ามแล้ว — นำไปวางห้องอื่นต่อได้`, false);
       }
+    } else if (this.currentInteractTarget.type === 'tamnak_shop') {
+      this.openTamnakShop();
+    } else if (this.currentInteractTarget.type === 'tamnak_board') {
+      this.hubModalOpen = false;
+      this.renderLobbyUI();
+      this.setPhase('title');
+      this.showToast('เลือกคืนความยากหรือสายความถนัด แล้วกดกลับเข้าตำหนักหรือออกล่าได้เลย!', false);
+    } else if (this.currentInteractTarget.type === 'tamnak_bestiary') {
+      this.hubModalOpen = true;
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+      this.renderBestiaryUI();
+      this.elBestiary.classList.remove('hidden');
+    } else if (this.currentInteractTarget.type === 'tamnak_depart') {
+      void this.startNewNight(true, false);
+    } else if (this.currentInteractTarget.type === 'tamnak_tutorial') {
+      void this.startNewNight(true, true);
+    } else if (this.currentInteractTarget.type === 'tamnak_friend' && this.currentInteractTarget.id) {
+      const friend = this.world.tamnakFriends.find((f) => f.id === this.currentInteractTarget?.id);
+      if (friend) {
+        const line = friend.lines[friend.lineIndex % friend.lines.length];
+        friend.lineIndex++;
+        this.showToast(line, false);
+      }
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
     }
@@ -1753,9 +2085,14 @@ export class GameEngine {
     this.world.monkGuide.visible = false;
     this.elTutorialBanner.classList.add('hidden');
 
-    const { newlyDiscovered } = wasTutorial
-      ? { newlyDiscovered: false }
+    const rewardResult = wasTutorial
+      ? {
+          newlyDiscovered: false,
+          earnedCoins: this.profileMgr.grantTutorialReward(),
+          rewardNote: 'เบี้ยแก้ต้อนรับจากหลวงพี่ (ครั้งเดียว)',
+        }
       : this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
+    const { newlyDiscovered, earnedCoins, rewardNote } = rewardResult;
     this.renderLobbyUI();
 
     const badge = document.getElementById('result-badge')!;
@@ -1794,6 +2131,10 @@ export class GameEngine {
     const evNames = actualGhost.evidence.map((id) => getEvidenceById(id).name).join(' • ');
     const mins = Math.floor(this.state.elapsedSeconds / 60);
     const secs = Math.floor(this.state.elapsedSeconds % 60);
+    const coinBannerHtml =
+      earnedCoins > 0
+        ? `<div class="result-unlock-banner">🐚 ได้รับค่าครู +${earnedCoins} เบี้ยแก้ (${rewardNote}) • รวมในย่าม: ${this.profileMgr.profile.meritCoins} เบี้ยแก้</div>`
+        : '';
     const unlockHtml = newlyDiscovered
       ? `<div class="result-unlock-banner">📖 ปลดล็อกทำเนียบผีใหม่: "${actualGhost.name}" (${this.profileMgr.profile.discoveredGhosts.length}/${GHOSTS.length} ตน)</div>`
       : '';
@@ -1804,6 +2145,7 @@ export class GameEngine {
       <div><strong>ห้องที่ผีสิงอยู่:</strong> ${this.ghostCtrl.hauntedRoom.name}</div>
       <div><strong>หลักฐานทั้ง 3 อย่าง:</strong> ${evNames}</div>
       <div><strong>เวลาที่ใช้:</strong> ${mins} นาที ${secs} วินาที • <strong>ขวัญคงเหลือ:</strong> ${Math.round(this.sanity)}%</div>
+      ${coinBannerHtml}
       ${unlockHtml}
     `;
 
@@ -1954,13 +2296,14 @@ export class GameEngine {
     } else {
       const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
       const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
+      const charms = this.profileMgr.getCharmModifiers();
       let drain = this.tools.lanternLit ? 0.58 : 1.5;
       if (room.id === this.ghostCtrl.hauntedRoom.id) drain += 0.5;
       if (isUsingMirror) drain += 1.65;
       if (this.isBetweenLegs) drain += 2.35;
       if (this.blessingTimer > 0) drain *= 0.72;
       if (this.disrespectedShrine) drain *= 1.25;
-      drain *= diff.sanityDrainMult * loadout.sanityDrainMult;
+      drain *= diff.sanityDrainMult * loadout.sanityDrainMult * charms.sanityDrainMult;
       const minSanity = this.isTutorial ? 48 : 0;
       this.sanity = Math.max(minSanity, this.sanity - drain * dt);
     }
@@ -2058,7 +2401,13 @@ export class GameEngine {
         | 'wardrobe'
         | 'buddha_altar'
         | 'pickup_tool'
-        | 'monk_guide';
+        | 'monk_guide'
+        | 'tamnak_shop'
+        | 'tamnak_board'
+        | 'tamnak_bestiary'
+        | 'tamnak_depart'
+        | 'tamnak_tutorial'
+        | 'tamnak_friend';
       id?: string;
       toolType?: 'incense' | 'holy_water' | 'yant';
       toolIndex?: number;
@@ -2476,6 +2825,196 @@ export class GameEngine {
     return structuredClone(this.state);
   }
 
+  private checkHubCollision(nx: number, nz: number): boolean {
+    const r = 0.34;
+    for (const box of this.world.tamnakColliders) {
+      if (nx + r > box.minX && nx - r < box.maxX && nz + r > box.minZ && nz - r < box.maxZ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updateHubPlayer(dt: number, time: number): void {
+    if (this.hubModalOpen) return;
+
+    const turnSpeed = 1.9;
+    if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
+    if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
+
+    let moveF = 0;
+    let moveR = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveF += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveF -= 1;
+    if (this.keys.has('KeyD')) moveR += 1;
+    if (this.keys.has('KeyA')) moveR -= 1;
+
+    const joyMag = Math.hypot(this.joyX, this.joyY);
+    if (joyMag > 0.12) {
+      moveF += this.joyY;
+      moveR += this.joyX;
+    }
+
+    const isMoving = Math.abs(moveF) > 0.05 || Math.abs(moveR) > 0.05;
+    if (isMoving) {
+      const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || joyMag > 0.88;
+      const speed = sprinting ? 4.2 : 2.95;
+      const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const dir = new THREE.Vector3()
+        .addScaledVector(fwd, moveF)
+        .addScaledVector(right, moveR)
+        .normalize();
+
+      const nextX = this.playerPos.x + dir.x * speed * dt;
+      if (!this.checkHubCollision(nextX, this.playerPos.z)) {
+        this.playerPos.x = nextX;
+      }
+      const nextZ = this.playerPos.z + dir.z * speed * dt;
+      if (!this.checkHubCollision(this.playerPos.x, nextZ)) {
+        this.playerPos.z = nextZ;
+      }
+    }
+
+    const bob = isMoving ? Math.sin(time * 8.5) * 0.038 : 0;
+    this.camera.position.set(this.playerPos.x, 1.65 + bob, this.playerPos.z);
+    this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+  }
+
+  private updateHubInteractRaycast(): void {
+    if (this.hubModalOpen) {
+      this.setInteractTarget(null);
+      return;
+    }
+
+    // Helper: check proximity + ensure player is generally facing the station (not behind their back)
+    const lookX = -Math.sin(this.yaw);
+    const lookZ = -Math.cos(this.yaw);
+    const isNearAndFacing = (pos: THREE.Vector3, maxDist: number, minDot = 0.25): boolean => {
+      const dx = pos.x - this.playerPos.x;
+      const dz = pos.z - this.playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > maxDist) return false;
+      if (d < 0.35) return true;
+      return (dx * lookX + dz * lookZ) / d >= minDot;
+    };
+
+    // Distance + facing checks for the 5 key Tamnak Pho Khru stations
+    if (isNearAndFacing(this.world.tamnakShopPos, 2.35, 0.2)) {
+      this.setInteractTarget({
+        type: 'tamnak_shop',
+        prompt: this.isTouchDevice
+          ? 'เปิดโต๊ะขันครู — เช่าบูชาของขลัง & เครื่องรางพ่อครู'
+          : '[E] โต๊ะขันครูพ่อครู — เช่าบูชาของขลัง & เครื่องรางถาวร',
+        shortLabel: 'เช่าบูชา',
+      });
+      return;
+    }
+
+    if (isNearAndFacing(this.world.tamnakBoardPos, 2.25, 0.2)) {
+      this.setInteractTarget({
+        type: 'tamnak_board',
+        prompt: this.isTouchDevice
+          ? 'ดูบอร์ดคดีอาถรรพ์ (ปรับความยาก / สายความถนัด)'
+          : '[E] บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด)',
+        shortLabel: 'บอร์ดคดี',
+      });
+      return;
+    }
+
+    if (isNearAndFacing(this.world.tamnakBestiaryPos, 2.2, 0.2)) {
+      this.setInteractTarget({
+        type: 'tamnak_bestiary',
+        prompt: this.isTouchDevice
+          ? 'เปิดสมุดทำเนียบผี 6 ตน'
+          : '[E] เปิดสมุดทำเนียบผี 6 ตน (ดูประวัติผีที่ปลดล็อก)',
+        shortLabel: 'ทำเนียบผี',
+      });
+      return;
+    }
+
+    if (isNearAndFacing(this.world.tamnakMonkPos, 2.05, 0.2)) {
+      this.setInteractTarget({
+        type: 'tamnak_tutorial',
+        prompt: this.isTouchDevice
+          ? 'ฝึกทำพิธีกับหลวงพี่'
+          : '[E] คุยหลวงพี่ — เข้าคืนฝึกทำพิธีตรวจเรือน',
+        shortLabel: 'ฝึกหลวงพี่',
+      });
+      return;
+    }
+
+    if (isNearAndFacing(this.world.tamnakDepartPos, 2.0, 0.35)) {
+      this.setInteractTarget({
+        type: 'tamnak_depart',
+        prompt: this.isTouchDevice
+          ? 'เปิดประตูออกเดินทางสู่เรือนร้าง!'
+          : '[E] เปิดประตูออกเดินทางสู่เรือนร้าง!',
+        shortLabel: 'ออกล่า!',
+      });
+      return;
+    }
+
+    // Raycast against Tamnak props & friends
+    this.raycaster.setFromCamera(this.screenCenter, this.camera);
+    this.raycaster.far = 3.5;
+    const hits = this.raycaster.intersectObjects(this.world.tamnakGroup.children, true);
+    if (hits.length > 0) {
+      const ud = hits[0].object.userData;
+      if (ud.interactType === 'tamnak_shop') {
+        this.setInteractTarget({
+          type: 'tamnak_shop',
+          prompt: '[E] โต๊ะขันครูพ่อครู — เช่าบูชาของขลัง & เครื่องรางถาวร',
+          shortLabel: 'เช่าบูชา',
+        });
+        return;
+      } else if (ud.interactType === 'tamnak_board') {
+        this.setInteractTarget({
+          type: 'tamnak_board',
+          prompt: '[E] บอร์ดคดีอาถรรพ์ (เลือกคืนความยาก / สายความถนัด)',
+          shortLabel: 'บอร์ดคดี',
+        });
+        return;
+      } else if (ud.interactType === 'tamnak_bestiary') {
+        this.setInteractTarget({
+          type: 'tamnak_bestiary',
+          prompt: '[E] เปิดสมุดทำเนียบผี 6 ตน',
+          shortLabel: 'ทำเนียบผี',
+        });
+        return;
+      } else if (ud.interactType === 'tamnak_depart') {
+        this.setInteractTarget({
+          type: 'tamnak_depart',
+          prompt: '[E] เปิดประตูออกเดินทางสู่เรือนร้าง!',
+          shortLabel: 'ออกล่า!',
+        });
+        return;
+      } else if (ud.interactType === 'tamnak_tutorial') {
+        this.setInteractTarget({
+          type: 'tamnak_tutorial',
+          prompt: '[E] คุยหลวงพี่ — เข้าคืนฝึกทำพิธีตรวจเรือน',
+          shortLabel: 'ฝึกหลวงพี่',
+        });
+        return;
+      } else if (ud.interactType === 'tamnak_friend') {
+        const fr = this.world.tamnakFriends.find((f) => f.id === ud.friendId);
+        if (fr) {
+          this.setInteractTarget({
+            type: 'tamnak_friend',
+            id: fr.id,
+            prompt: this.isTouchDevice
+              ? `คุยกับ ${fr.name} (${fr.role})`
+              : `[E] คุยกับ ${fr.name} (${fr.role})`,
+            shortLabel: `คุย${fr.name}`,
+          });
+          return;
+        }
+      }
+    }
+
+    this.setInteractTarget(null);
+  }
+
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -2490,6 +3029,10 @@ export class GameEngine {
         15.2 + Math.cos(time * 0.14) * 1.5
       );
       this.camera.lookAt(0, 1.8, 1.5);
+    } else if (this.state.phase === 'hub') {
+      this.updateHubPlayer(dt, time);
+      this.updateHubInteractRaycast();
+      this.audio.updateAmbience(dt, true, 100, false);
     } else if (this.state.phase === 'playing') {
       this.updateWeather(dt, time);
 
@@ -2558,11 +3101,28 @@ export class GameEngine {
             onLog: (entry) => this.addLog(entry),
             onSanityDrop: (amt) => {
               const lo = getLoadoutConfig(this.profileMgr.profile.loadout);
-              this.sanity = Math.max(0, this.sanity - amt * lo.sanityDrainMult);
+              const ch = this.profileMgr.getCharmModifiers();
+              const minS = this.isTutorial ? 48 : 0;
+              this.sanity = Math.max(minS, this.sanity - amt * lo.sanityDrainMult * ch.sanityDrainMult);
               this.elDamageFlash.classList.add('flash');
               setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
             },
             onPlayerCaught: () => {
+              if (this.takrutActive) {
+                this.takrutActive = false;
+                this.ghostCtrl.repelHunt(this.world, this.audio);
+                this.elHuntOverlay.classList.remove('active');
+                this.sanity = Math.min(100, this.sanity + 20);
+                this.elDamageFlash.classList.add('flash');
+                setTimeout(() => this.elDamageFlash.classList.remove('flash'), 360);
+                this.updateCharmHud();
+                this.showToast(
+                  'เปรี๊ยะ!! ตะกรุดโทนพ่อครูขาดรับเคราะห์แทน! พลังอาคมดีดวิญญาณร้ายกระเด็นถอยไป (+20% ขวัญ)',
+                  false
+                );
+                this.addLog('ตะกรุดโทนพ่อครูรับเคราะห์แทนตอนโดนผีจับ!');
+                return;
+              }
               this.startJumpscare();
             },
             onHuntStateChange: (hunting) => {

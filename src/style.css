@@ -2279,4 +2279,268 @@ body.is-touch .hud-controls-tip {
   }
 }
 
+/* =========================================================
+   TAMNAK PHO KHRU 3D HUB, MERIT COINS & OCCULT SHOP MODAL
+   ========================================================= */
+.lobby-stats-bar {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.lobby-stat-chip.gold {
+  border-color: rgba(242, 198, 92, 0.55);
+  background: linear-gradient(180deg, rgba(217, 155, 52, 0.18), rgba(92, 52, 16, 0.22));
+}
+
+.lobby-stat-chip.gold strong {
+  color: #ffe08a;
+}
+
+.hud-buffs-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.hud-charm-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(54, 32, 14, 0.88);
+  border: 1px solid rgba(235, 184, 88, 0.55);
+  color: #ffe39e;
+  pointer-events: auto;
+}
+
+.hud-elixir-btn {
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(38, 122, 108, 0.92), rgba(20, 74, 66, 0.94));
+  border: 1px solid rgba(128, 245, 218, 0.65);
+  color: #e6fff9;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.hud-elixir-btn:hover {
+  filter: brightness(1.15);
+  transform: translateY(-1px);
+}
+
+#tamnak-hub-bar {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 24px));
+  background: linear-gradient(160deg, rgba(26, 17, 10, 0.92), rgba(14, 9, 6, 0.95));
+  border: 1.5px solid rgba(235, 178, 86, 0.52);
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.82);
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.hub-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hub-bar-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f6d180;
+}
+
+.hub-bar-sub {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+.hub-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hub-coins-pill {
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: rgba(217, 155, 52, 0.2);
+  border: 1px solid rgba(242, 198, 92, 0.55);
+  color: #ffe399;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.tamnak-shop-card {
+  width: min(940px, 95vw);
+  max-height: 91vh;
+  overflow-y: auto;
+  padding: 20px 24px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tamnak-shop-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: linear-gradient(120deg, rgba(64, 34, 14, 0.45), rgba(22, 14, 10, 0.65));
+  border: 1px solid rgba(235, 178, 86, 0.35);
+  border-radius: 6px;
+}
+
+.pho-khru-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e6ad4e;
+  box-shadow: 0 0 16px rgba(230, 173, 78, 0.4);
+  flex-shrink: 0;
+}
+
+.tamnak-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.tamnak-hero-text h3 {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: #f8deaa;
+  margin-bottom: 2px;
+}
+
+.tamnak-hero-text p {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.tamnak-section-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f4cc7c;
+  border-left: 3px solid #d98c3b;
+  padding-left: 8px;
+}
+
+.tamnak-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.tamnak-grid.charms {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.tamnak-item-card {
+  background: rgba(255, 240, 215, 0.04);
+  border: 1px solid rgba(226, 185, 128, 0.2);
+  border-radius: 6px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tamnak-item-card.owned {
+  border-color: rgba(110, 206, 142, 0.48);
+  background: rgba(42, 92, 58, 0.14);
+}
+
+.tamnak-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tamnak-item-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f7e6c8;
+}
+
+.tamnak-item-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(226, 185, 128, 0.14);
+  color: #f3d28e;
+  white-space: nowrap;
+}
+
+.tamnak-item-desc {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  line-height: 1.42;
+  flex: 1;
+}
+
+.tamnak-buy-btn {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(242, 198, 92, 0.5);
+  background: linear-gradient(180deg, rgba(164, 96, 26, 0.85), rgba(108, 58, 14, 0.9));
+  color: #fff6e0;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.12s ease;
+}
+
+.tamnak-buy-btn:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.tamnak-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+@media (max-width: 820px) {
+  .lobby-stats-bar {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .tamnak-grid,
+  .tamnak-grid.charms {
+    grid-template-columns: 1fr;
+  }
+  .tamnak-shop-card {
+    padding: 15px 14px;
+  }
+  #tamnak-hub-bar {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 8px 10px;
+  }
+}
+
+
 
