@@ -132,7 +132,7 @@
           <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
           <button id="btn-start-tutorial" class="btn-tutorial">🕯️ ฝึกทำพิธีกับหลวงตา</button>
           <button id="btn-open-bestiary" class="btn-secondary">📖 ทำเนียบผี (<span id="btn-bestiary-count">0/6</span>)</button>
-          <button id="btn-toggle-guide" class="btn-secondary">📜 คู่มือภาพ</button>
+          <button id="btn-toggle-guide" class="btn-secondary">📜 คู่มือการเล่น</button>
           <button id="btn-open-settings-lobby" class="btn-ghost">⚙ ตั้งค่า</button>
         </div>
 
@@ -207,11 +207,11 @@
         />
         <div class="tutorial-body">
           <div class="tutorial-top-row">
-            <span class="tutorial-speaker">หลวงตา • คืนฝึกทำพิธี (ปลอดภัย 100%)</span>
+            <span class="tutorial-speaker">หลวงตา • คืนช่วยทำพิธีตรวจเรือน</span>
             <span class="tutorial-step-pill" id="tutorial-step-pill">ขั้นที่ 1 / 7</span>
           </div>
           <div class="tutorial-dialogue" id="tutorial-dialogue">
-            “คืนนี้หลวงตาพาเอ็งมาช่วยทำพิธีตรวจเรือนร้างหลังนี้... ไม่ต้องกลัวนะโยม ตามหลวงตามาเถอะ”
+            “เจริญพรโยม... คืนนี้หลวงตาพาเอ็งมาช่วยทำพิธีตรวจเรือนร้าง ค่อยๆ ตั้งสติ ทำตามที่หลวงตาบอกทุกอย่างแล้วจะไม่เป็นไร”
           </div>
           <div class="tutorial-task" id="tutorial-task">
             ภารกิจ: เดินไปไหว้ศาลพระภูมิหน้าบ้าน [E]
@@ -325,11 +325,11 @@
     <div id="pause-overlay" class="screen-overlay hidden">
       <div class="modal-card compact">
         <h2>พักหายใจชั่วครู่</h2>
-        <p>คลิกปุ่มด้านล่างเพื่อกลับเข้าสู่บ้านไม้ร้าง เปิดสมุดบันทึก หรืออ่านคู่มือภาพ</p>
+        <p>คลิกปุ่มด้านล่างเพื่อกลับเข้าสู่บ้านไม้ร้าง เปิดสมุดบันทึก หรืออ่านคู่มือการเล่น</p>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">เล่นต่อ</button>
           <button id="btn-pause-journal" class="btn-secondary">เปิดสมุดบันทึก</button>
-          <button id="btn-pause-guide" class="btn-secondary">📜 คู่มือภาพ</button>
+          <button id="btn-pause-guide" class="btn-secondary">📜 คู่มือการเล่น</button>
           <button id="btn-open-settings-pause" class="btn-secondary">⚙ ตั้งค่า</button>
           <button id="btn-restart-pause" class="btn-ghost">เริ่มคืนใหม่</button>
           <button id="btn-pause-lobby" class="btn-ghost">กลับหน้า Lobby</button>
@@ -559,13 +559,13 @@
       </div>
     </div>
 
-    <!-- Illustrated Visual Guide Modal (คู่มือภาพปนข้อความ) -->
+    <!-- Guide Modal -->
     <div id="guide-modal" class="screen-overlay hidden">
       <div class="modal-card guide-modal-card">
         <div class="bestiary-header">
           <div>
             <p class="title-eyebrow" style="margin-bottom: 2px">ตำราล่าท้าผีฉบับไร้เทคโนโลยี</p>
-            <h2>📜 คู่มือการเล่น (ฉบับภาพประกอบ)</h2>
+            <h2>📜 คู่มือการเล่น</h2>
           </div>
           <button id="btn-close-guide" class="btn-close" aria-label="ปิดคู่มือ">✕ ปิด</button>
         </div>
@@ -632,7 +632,7 @@
 
         <div class="guide-modal-footer">
           <button id="btn-guide-start-tutorial" class="btn-tutorial" type="button">
-            🕯️ เข้าโหมดฝึกทำพิธีกับหลวงตา (ปลอดภัย 100%)
+            🕯️ เข้าฝึกทำพิธีกับหลวงตา
           </button>
           <button id="btn-close-guide-bottom" class="btn-primary" type="button">เข้าใจแล้ว — ปิดคู่มือ</button>
         </div>
