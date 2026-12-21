@@ -2,7 +2,10 @@
 <html lang="th">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>เรือนอาถรรพ์ — ล่าท้าผีบ้านไม้เก่า (3D Thai Horror)</title>
     <link
       rel="icon"
@@ -83,6 +86,7 @@
                 <li><kbd>คลิกขวาค้าง</kbd> ส่องกระจก / ก้มมองลอดหว่างขา</li>
                 <li><kbd>E</kbd> เปิด-ปิดประตู / คุยเพื่อน / ส่งคำตอบที่โต๊ะหน้าศาล</li>
                 <li><kbd>J</kbd> หรือ <kbd>Tab</kbd> เปิดสมุดบันทึกหมอผี</li>
+                <li><kbd>มือถือ</kbd> จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มขวาใช้ของ/เปิดประตู</li>
               </ul>
             </div>
             <div>
@@ -123,8 +127,9 @@
         </div>
         <div class="hud-meta">
           <span id="clock-display">00:00 น.</span>
-          <button id="btn-hud-journal" class="hud-mini-btn" title="เปิดสมุดบันทึก (J)">สมุดบันทึก [J]</button>
+          <button id="btn-hud-journal" class="hud-mini-btn" title="เปิดสมุดบันทึก (J)">สมุด [J]</button>
           <button id="btn-mute" class="hud-mini-btn" title="เปิด/ปิดเสียง">เสียง: เปิด</button>
+          <button id="btn-hud-pause" class="hud-mini-btn mobile-only" title="หยุดพัก">พัก</button>
         </div>
       </div>
 
@@ -132,6 +137,26 @@
       <div id="crosshair"></div>
       <div id="interact-prompt" class="hidden"></div>
       <div id="toast-feed"></div>
+
+      <!-- Mobile Touch Controls (shown automatically on touch devices) -->
+      <div id="mobile-controls" class="hidden">
+        <div id="joystick-zone" aria-label="จอยควบคุมการเดิน">
+          <div id="joystick-base">
+            <div id="joystick-knob"></div>
+          </div>
+        </div>
+        <div id="mobile-actions">
+          <button id="btn-mobile-interact" class="mobile-action-btn interact hidden" type="button">
+            <span>โต้ตอบ</span>
+          </button>
+          <button id="btn-mobile-mirror" class="mobile-action-btn mirror" type="button">
+            <span>ส่องกระจก</span>
+          </button>
+          <button id="btn-mobile-use" class="mobile-action-btn primary" type="button">
+            <span>ใช้ของขลัง</span>
+          </button>
+        </div>
+      </div>
 
       <!-- Bottom occult hotbar -->
       <div class="hotbar" id="hotbar">
@@ -203,6 +228,7 @@
           <div class="journal-header">
             <h2>สมุดบันทึกล่าท้าผี</h2>
             <span class="journal-date">คืนวันโกน • บ้านไม้ท้ายสวน</span>
+            <button id="btn-close-journal-top" class="btn-close mobile-only" aria-label="ปิดสมุด">✕ ปิด</button>
           </div>
 
           <h3 class="section-heading">1. ติ๊กหลักฐานอาถรรพ์ที่พบ</h3>

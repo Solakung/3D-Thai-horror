@@ -41,6 +41,16 @@ export class GameEngine {
   private stepTimer = 0;
   private mirrorHeldRight = false;
   private mirrorToggleTool = false;
+  private mobileMirrorActive = false;
+
+  // Mobile / Touch Input
+  private isTouchDevice = false;
+  private joyX = 0;
+  private joyY = 0;
+  private joystickTouchId: number | null = null;
+  private lookTouchId: number | null = null;
+  private lookLastX = 0;
+  private lookLastY = 0;
 
   // Input
   private keys = new Set<string>();
@@ -51,6 +61,7 @@ export class GameEngine {
     type: 'door' | 'friend' | 'submit_table';
     id?: string;
     prompt: string;
+    shortLabel: string;
   } | null = null;
 
   // Serializable multiplayer-ready state
@@ -81,11 +92,23 @@ export class GameEngine {
   private elSelectedGhost = document.getElementById('selected-ghost-label')!;
   private elSubmitVerdict = document.getElementById('btn-submit-verdict') as HTMLButtonElement;
   private elStartBtn = document.getElementById('btn-start-game') as HTMLButtonElement;
+  private elMobileControls = document.getElementById('mobile-controls')!;
+  private elJoystickZone = document.getElementById('joystick-zone')!;
+  private elJoystickKnob = document.getElementById('joystick-knob')!;
+  private elBtnMobileUse = document.getElementById('btn-mobile-use') as HTMLButtonElement;
+  private elBtnMobileInteract = document.getElementById('btn-mobile-interact') as HTMLButtonElement;
+  private elBtnMobileMirror = document.getElementById('btn-mobile-mirror') as HTMLButtonElement;
+  private elBtnHudPause = document.getElementById('btn-hud-pause') as HTMLButtonElement;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    this.isTouchDevice =
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia('(pointer: coarse)').matches;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.isTouchDevice, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.isTouchDevice ? 1.35 : 1.75));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -103,9 +126,28 @@ export class GameEngine {
     this.ghostCtrl = new GhostController(this.scene);
 
     this.state = this.createInitialState();
+    if (this.isTouchDevice) {
+      this.enableTouchMode();
+    }
     this.bindUI();
     this.bindInputs();
+    this.bindTouchControls();
     this.renderJournalUI();
+  }
+
+  private enableTouchMode(): void {
+    this.isTouchDevice = true;
+    document.body.classList.add('is-touch');
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+    this.elMobileControls.classList.toggle('hidden', this.state.phase !== 'playing');
+  }
+
+  private resetTouchState(): void {
+    this.joyX = 0;
+    this.joyY = 0;
+    this.joystickTouchId = null;
+    this.lookTouchId = null;
+    this.elJoystickKnob.style.transform = 'translate(0px, 0px)';
   }
 
   private createInitialState(): MultiplayerReadyGameState {
@@ -173,6 +215,9 @@ export class GameEngine {
     this.playerRoom = 'yard';
     this.mirrorHeldRight = false;
     this.mirrorToggleTool = false;
+    this.mobileMirrorActive = false;
+    this.elBtnMobileMirror.classList.remove('active');
+    this.resetTouchState();
 
     // Close all doors for a fresh night
     for (const d of this.world.doors) {
@@ -206,10 +251,14 @@ export class GameEngine {
     this.elPause.classList.toggle('hidden', phase !== 'paused');
     this.elJournal.classList.toggle('hidden', phase !== 'journal');
     this.elResult.classList.toggle('hidden', phase !== 'ended');
+    this.elMobileControls.classList.toggle('hidden', !this.isTouchDevice || phase !== 'playing');
 
     if (phase !== 'playing') {
       this.mirrorHeldRight = false;
+      this.mobileMirrorActive = false;
+      this.elBtnMobileMirror.classList.remove('active');
       this.elMirrorOverlay.classList.remove('active');
+      this.resetTouchState();
       if (document.pointerLockElement === this.canvas) {
         document.exitPointerLock();
       }
@@ -217,6 +266,7 @@ export class GameEngine {
   }
 
   private lockPointer(): void {
+    if (this.isTouchDevice) return;
     try {
       this.canvas.requestPointerLock();
     } catch {
@@ -230,7 +280,12 @@ export class GameEngine {
       await this.audio.init();
       this.setPhase('playing');
       this.lockPointer();
-      this.showToast('ก้าวเข้าสู่บ้านไม้ร้าง... ลองแวะคุยเพื่อนหน้าศาลหรือเข้าไปข้างในได้เลย', false);
+      this.showToast(
+        this.isTouchDevice
+          ? 'จอยซ้ายเดิน • ปัดฝั่งขวาหันมอง • แตะปุ่มด้านขวาใช้ของขลังหรือเปิดประตู'
+          : 'ก้าวเข้าสู่บ้านไม้ร้าง... ลองแวะคุยเพื่อนหน้าศาลหรือเข้าไปข้างในได้เลย',
+        false
+      );
     });
 
     document.getElementById('btn-toggle-guide')!.addEventListener('click', () => {
@@ -254,7 +309,17 @@ export class GameEngine {
       this.openJournal();
     });
 
+    this.elBtnHudPause.addEventListener('click', () => {
+      if (this.state.phase === 'playing') {
+        this.setPhase('paused');
+      }
+    });
+
     document.getElementById('btn-close-journal')!.addEventListener('click', () => {
+      this.closeJournal();
+    });
+
+    document.getElementById('btn-close-journal-top')?.addEventListener('click', () => {
       this.closeJournal();
     });
 
@@ -273,9 +338,10 @@ export class GameEngine {
       void this.startNewNight(true);
     });
 
-    // Hotbar slot click support
+    // Hotbar slot click / tap support
     document.querySelectorAll<HTMLElement>('.hotbar-slot').forEach((slotEl) => {
-      slotEl.addEventListener('click', () => {
+      slotEl.addEventListener('click', (e) => {
+        e.stopPropagation();
         const idx = Number(slotEl.dataset.slot);
         if (!Number.isNaN(idx) && TOOL_ORDER[idx]) {
           this.selectTool(TOOL_ORDER[idx]);
@@ -283,11 +349,161 @@ export class GameEngine {
       });
     });
 
-    // Click canvas to re-acquire pointer lock during gameplay
+    // Click canvas to re-acquire pointer lock during desktop gameplay
     this.canvas.addEventListener('click', () => {
-      if (this.state.phase === 'playing' && !this.pointerLocked) {
+      if (this.state.phase === 'playing' && !this.pointerLocked && !this.isTouchDevice) {
         this.lockPointer();
       }
+    });
+  }
+
+  private bindTouchControls(): void {
+    // Auto-enable touch HUD on first touch event (supports hybrid laptops & mobile devtools)
+    window.addEventListener(
+      'touchstart',
+      () => {
+        if (!this.isTouchDevice) {
+          this.enableTouchMode();
+        }
+      },
+      { passive: true }
+    );
+
+    const maxRadius = 40;
+    const updateKnob = (clientX: number, clientY: number) => {
+      const rect = this.elJoystickZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      this.joyX = dx / maxRadius;
+      this.joyY = -dy / maxRadius; // up is forward (+1)
+      this.elJoystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    };
+
+    // Left virtual joystick
+    this.elJoystickZone.addEventListener(
+      'touchstart',
+      (e) => {
+        if (this.state.phase !== 'playing') return;
+        e.preventDefault();
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        if (!t) return;
+        this.joystickTouchId = t.identifier;
+        updateKnob(t.clientX, t.clientY);
+      },
+      { passive: false }
+    );
+
+    this.elJoystickZone.addEventListener(
+      'touchmove',
+      (e) => {
+        if (this.joystickTouchId === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        for (const t of Array.from(e.changedTouches)) {
+          if (t.identifier === this.joystickTouchId) {
+            updateKnob(t.clientX, t.clientY);
+            break;
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const endJoystick = (e: TouchEvent) => {
+      if (this.joystickTouchId === null) return;
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === this.joystickTouchId) {
+          this.joystickTouchId = null;
+          this.joyX = 0;
+          this.joyY = 0;
+          this.elJoystickKnob.style.transform = 'translate(0px, 0px)';
+          break;
+        }
+      }
+    };
+    this.elJoystickZone.addEventListener('touchend', endJoystick, { passive: true });
+    this.elJoystickZone.addEventListener('touchcancel', endJoystick, { passive: true });
+
+    // Touch-drag anywhere on canvas to look around (multi-touch friendly!)
+    this.canvas.addEventListener(
+      'touchstart',
+      (e) => {
+        if (this.state.phase !== 'playing') return;
+        e.preventDefault();
+        for (const t of Array.from(e.changedTouches)) {
+          if (this.lookTouchId === null && t.identifier !== this.joystickTouchId) {
+            this.lookTouchId = t.identifier;
+            this.lookLastX = t.clientX;
+            this.lookLastY = t.clientY;
+            break;
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    this.canvas.addEventListener(
+      'touchmove',
+      (e) => {
+        if (this.state.phase !== 'playing' || this.lookTouchId === null) return;
+        e.preventDefault();
+        for (const t of Array.from(e.changedTouches)) {
+          if (t.identifier === this.lookTouchId) {
+            const dx = t.clientX - this.lookLastX;
+            const dy = t.clientY - this.lookLastY;
+            this.lookLastX = t.clientX;
+            this.lookLastY = t.clientY;
+            this.yaw -= dx * 0.0052;
+            this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0042, -1.2, 1.2);
+            break;
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const endLook = (e: TouchEvent) => {
+      if (this.lookTouchId === null) return;
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === this.lookTouchId) {
+          this.lookTouchId = null;
+          break;
+        }
+      }
+    };
+    this.canvas.addEventListener('touchend', endLook, { passive: true });
+    this.canvas.addEventListener('touchcancel', endLook, { passive: true });
+
+    // Mobile action buttons
+    this.elBtnMobileUse.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.phase === 'playing') {
+        this.useActiveTool();
+      }
+    });
+
+    this.elBtnMobileInteract.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.phase === 'playing') {
+        this.handleInteract();
+      }
+    });
+
+    this.elBtnMobileMirror.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.phase !== 'playing') return;
+      this.mobileMirrorActive = !this.mobileMirrorActive;
+      this.elBtnMobileMirror.classList.toggle('active', this.mobileMirrorActive);
+      this.audio.playRitualChime();
+      this.updateHotbarUI();
     });
   }
 
@@ -300,7 +516,7 @@ export class GameEngine {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
-      if (!this.pointerLocked && this.state.phase === 'playing') {
+      if (!this.pointerLocked && !this.isTouchDevice && this.state.phase === 'playing') {
         this.setPhase('paused');
       }
     });
@@ -585,8 +801,21 @@ export class GameEngine {
     document.getElementById('slot-sub-2')!.textContent = `เหลือ ${this.tools.counts.holy_water}`;
     document.getElementById('slot-sub-3')!.textContent = `เหลือ ${this.tools.counts.powder}`;
     document.getElementById('slot-sub-4')!.textContent =
-      this.mirrorHeldRight || this.mirrorToggleTool ? 'กำลังส่อง' : 'ส่องวิญญาณ';
+      this.mirrorHeldRight || this.mirrorToggleTool || this.mobileMirrorActive
+        ? 'กำลังส่อง'
+        : 'ส่องวิญญาณ';
     document.getElementById('slot-sub-5')!.textContent = `เหลือ ${this.tools.counts.yant}`;
+
+    const useLabels: Record<ToolId, string> = {
+      lantern: this.tools.lanternLit ? 'ดับตะเกียง' : 'จุดตะเกียง',
+      incense: 'ปักธูป',
+      holy_water: 'วางขันน้ำ',
+      powder: 'โรยแป้ง',
+      mirror: 'ส่องกระจก',
+      yant: this.ghostCtrl.isHunting ? 'ชูผ้ายันต์!' : 'วางผ้ายันต์',
+    };
+    const span = this.elBtnMobileUse.querySelector('span');
+    if (span) span.textContent = useLabels[this.tools.activeTool];
   }
 
   private finishInvestigation(caughtByGhost: boolean): void {
@@ -660,12 +889,25 @@ export class GameEngine {
     if (this.keys.has('KeyD')) moveR += 1;
     if (this.keys.has('KeyA')) moveR -= 1;
 
-    const isMoving = moveF !== 0 || moveR !== 0;
-    const isUsingMirror = this.mirrorHeldRight || (this.tools.activeTool === 'mirror' && this.mirrorToggleTool);
+    // Combine virtual joystick input (deadzone 0.12)
+    const joyMag = Math.hypot(this.joyX, this.joyY);
+    if (joyMag > 0.12) {
+      moveF += this.joyY;
+      moveR += this.joyX;
+    }
+
+    const isMoving = Math.abs(moveF) > 0.05 || Math.abs(moveR) > 0.05;
+    const isUsingMirror =
+      this.mirrorHeldRight ||
+      this.mobileMirrorActive ||
+      (this.tools.activeTool === 'mirror' && this.mirrorToggleTool);
 
     if (isMoving) {
-      const sprinting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !isUsingMirror;
-      const speed = isUsingMirror ? 1.85 : sprinting ? 4.4 : 2.95;
+      const sprinting =
+        (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || joyMag > 0.88) &&
+        !isUsingMirror;
+      const moveScale = joyMag > 0.12 && this.keys.size === 0 ? Math.min(1, joyMag) : 1;
+      const speed = (isUsingMirror ? 1.85 : sprinting ? 4.4 : 2.95) * moveScale;
       const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const dir = new THREE.Vector3()
@@ -749,6 +991,27 @@ export class GameEngine {
     }
   }
 
+  private setInteractTarget(
+    target: {
+      type: 'door' | 'friend' | 'submit_table';
+      id?: string;
+      prompt: string;
+      shortLabel: string;
+    } | null
+  ): void {
+    this.currentInteractTarget = target;
+    if (target) {
+      this.elPrompt.textContent = target.prompt;
+      this.elPrompt.classList.remove('hidden');
+      this.elBtnMobileInteract.classList.remove('hidden');
+      const span = this.elBtnMobileInteract.querySelector('span');
+      if (span) span.textContent = target.shortLabel;
+    } else {
+      this.elPrompt.classList.add('hidden');
+      this.elBtnMobileInteract.classList.add('hidden');
+    }
+  }
+
   private updateInteractRaycast(): void {
     this.raycaster.setFromCamera(this.screenCenter, this.camera);
     this.raycaster.far = 3.2;
@@ -764,12 +1027,13 @@ export class GameEngine {
       this.playerPos.z - this.world.submitTablePos.z
     );
     if (distTable < 2.6) {
-      this.currentInteractTarget = {
+      this.setInteractTarget({
         type: 'submit_table',
-        prompt: '[E] เปิดสมุดบันทึก / ส่งคำตอบชนิดผีที่จุดรวมพล',
-      };
-      this.elPrompt.textContent = this.currentInteractTarget.prompt;
-      this.elPrompt.classList.remove('hidden');
+        prompt: this.isTouchDevice
+          ? 'แตะปุ่ม "ส่งคำตอบ" เพื่อเปิดสมุดบันทึก'
+          : '[E] เปิดสมุดบันทึก / ส่งคำตอบชนิดผีที่จุดรวมพล',
+        shortLabel: 'ส่งคำตอบ',
+      });
       return;
     }
 
@@ -779,32 +1043,33 @@ export class GameEngine {
       if (ud.interactType === 'door') {
         const door = this.world.doors.find((d) => d.id === ud.doorId);
         if (door) {
-          this.currentInteractTarget = {
+          this.setInteractTarget({
             type: 'door',
             id: door.id,
-            prompt: `[E] ${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`,
-          };
-          this.elPrompt.textContent = this.currentInteractTarget.prompt;
-          this.elPrompt.classList.remove('hidden');
+            prompt: this.isTouchDevice
+              ? `${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`
+              : `[E] ${door.isOpen ? 'ปิด' : 'เปิด'}${door.label}`,
+            shortLabel: door.isOpen ? 'ปิดประตู' : 'เปิดประตู',
+          });
           return;
         }
       } else if (ud.interactType === 'friend') {
         const friend = this.world.friends.find((f) => f.id === ud.friendId);
         if (friend) {
-          this.currentInteractTarget = {
+          this.setInteractTarget({
             type: 'friend',
             id: friend.id,
-            prompt: `[E] คุยกับ ${friend.name} (${friend.role})`,
-          };
-          this.elPrompt.textContent = this.currentInteractTarget.prompt;
-          this.elPrompt.classList.remove('hidden');
+            prompt: this.isTouchDevice
+              ? `คุยกับ ${friend.name} (${friend.role})`
+              : `[E] คุยกับ ${friend.name} (${friend.role})`,
+            shortLabel: `คุย${friend.name}`,
+          });
           return;
         }
       }
     }
 
-    this.currentInteractTarget = null;
-    this.elPrompt.classList.add('hidden');
+    this.setInteractTarget(null);
   }
 
   private updateHudCounters(): void {
