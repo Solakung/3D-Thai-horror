@@ -218,27 +218,46 @@
     <!-- Phi Thuai Kaeo (Cursed Board) Overlay -->
     <div id="ouija-overlay" class="screen-overlay hidden">
       <div class="modal-card ouija-card">
-        <p class="result-badge">ของต้องห้ามกลางเรือน • เสี่ยงถ้วยแก้วแตก!</p>
+        <p class="result-badge">ของต้องห้ามกลางเรือน • ขวัญจะลดลงเรื่อยๆ ขณะเล่น!</p>
         <h2>กระดานผีถ้วยแก้ว</h2>
+
+        <div class="ouija-sanity-row">
+          <span>ขวัญคงเหลือ: <strong id="ouija-sanity-val">100%</strong></span>
+          <div class="ouija-sanity-track">
+            <div id="ouija-sanity-fill" class="ouija-sanity-fill"></div>
+          </div>
+        </div>
+        <div id="ouija-tremble-warn" class="ouija-tremble-warn hidden">
+          มือของคุณสั่นควบคุมไม่อยู่แล้ว!! ระวังทำแก้วล้มคว่ำ!
+        </div>
 
         <div class="ouija-board-stage" id="ouija-board-stage">
           <img src="assets/textures/pi_thuay_khaew.jpg" alt="กระดานผีถ้วยแก้ว" class="ouija-board-img" />
-          <div id="ouija-ui-cup" class="ouija-ui-cup" style="left: 50%; top: 50%"></div>
+          <div id="ouija-ui-cup" class="ouija-ui-cup" style="left: 50%; top: 50%">
+            <svg class="ouija-ui-hand" viewBox="0 0 80 90" aria-hidden="true">
+              <path
+                d="M28 84 L22 50 C20 42 26 39 29 46 L32 56 L30 22 C30 14 38 14 38 22 L39 46 L42 16 C42 8 50 8 50 16 L50 47 L54 24 C55 17 62 18 61 26 L57 54 L63 40 C66 34 72 37 69 44 L60 72 L56 84 Z"
+                fill="rgba(225, 196, 170, 0.72)"
+                stroke="rgba(36, 20, 14, 0.85)"
+                stroke-width="2.5"
+              />
+            </svg>
+          </div>
         </div>
 
         <div id="ouija-answer" class="ouija-answer">ถ้วยแก้ววางอยู่ที่ “ที่พัก”... จงเอ่ยคำถาม</div>
         <div class="ouija-questions">
           <button id="btn-ouija-near" class="btn-secondary" type="button">
-            “ท่านอยู่ใกล้ข้าตอนนี้ใช่หรือไม่?” (-12% ขวัญ)
+            “ท่านอยู่ใกล้ข้าตอนนี้ใช่หรือไม่?”
           </button>
           <button id="btn-ouija-room" class="btn-secondary" type="button">
-            “ท่านสถิตอยู่ห้องใด?” (-18% ขวัญ)
+            “ท่านสถิตอยู่ห้องใด?”
           </button>
           <button id="btn-ouija-evidence" class="btn-secondary" type="button">
-            “เผยลักษณะอาถรรพ์มา 1 อย่าง” (-22% ขวัญ)
+            “เผยลักษณะอาถรรพ์มา 1 อย่าง”
           </button>
           <button id="btn-ouija-reveal" class="btn-secondary" type="button">
-            “จงปรากฏร่างให้ข้าเห็น!” (-20% ขวัญ)
+            “จงปรากฏร่างให้ข้าเห็น!”
           </button>
         </div>
         <div class="modal-actions">

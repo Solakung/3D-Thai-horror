@@ -49,6 +49,7 @@ export interface PlacedYant {
 export class OccultToolsManager {
   private loader = new GLTFLoader();
   public handGroup = new THREE.Group();
+  public leftHandGroup = new THREE.Group();
   private toolMeshes = new Map<ToolId, THREE.Object3D>();
   public lanternLight: THREE.PointLight;
   private lanternFlameMat: THREE.MeshBasicMaterial;
@@ -81,6 +82,10 @@ export class OccultToolsManager {
     this.handGroup.position.set(0.32, -0.28, -0.52);
     camera.add(this.handGroup);
 
+    // Real 3D left hand visible in lower-left first-person view (trembles when scared!)
+    this.leftHandGroup.position.set(-0.34, -0.34, -0.48);
+    camera.add(this.leftHandGroup);
+
     // Primary lantern/candle light carried by player (zero-tech lighting!)
     this.lanternLight = new THREE.PointLight(0xffaa52, 3.0, 14.5, 1.5);
     this.lanternLight.position.set(0.28, -0.1, -0.45);
@@ -91,6 +96,31 @@ export class OccultToolsManager {
   }
 
   public async loadRealLanternModel(): Promise<void> {
+    await Promise.all([this.loadLantern(), this.loadLeftHand()]);
+  }
+
+  private async loadLeftHand(): Promise<void> {
+    try {
+      const gltf = await this.loader.loadAsync('assets/models/left_hand.glb');
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const maxDim = Math.max(0.001, size.x, size.y, size.z);
+      const scale = 0.24 / maxDim;
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+      model.rotation.set(-0.35, 0.55, 0.25);
+      this.leftHandGroup.add(model);
+    } catch {
+      // Optional visual enhancement
+    }
+  }
+
+  private async loadLantern(): Promise<void> {
     try {
       const gltf = await this.loader.loadAsync('assets/models/lantern.glb');
       const model = gltf.scene;
@@ -490,15 +520,25 @@ export class OccultToolsManager {
     playerRoom: RoomId,
     playerPos: THREE.Vector3,
     ghostPos: THREE.Vector3,
+    playerSanity: number,
     isHunting: boolean,
     isMoving: boolean,
     onEvidenceNoticed: (message: string, logEntry: string) => void
   ): void {
-    // Hand bobbing animation
+    // Hand bobbing + fear trembling animation (both right tool hand & 3D left hand!)
     const bobAmp = isMoving ? 0.016 : 0.004;
     const bobFreq = isMoving ? 8.5 : 2.2;
-    this.handGroup.position.x = 0.32 + Math.cos(time * bobFreq * 0.5) * bobAmp;
-    this.handGroup.position.y = -0.28 + Math.sin(time * bobFreq) * bobAmp;
+    const fearTremor =
+      isHunting ? 0.0085 : playerSanity <= 45 ? ((45 - playerSanity) / 45) * 0.007 : 0;
+    const tx = fearTremor > 0 ? Math.sin(time * 47) * fearTremor : 0;
+    const ty = fearTremor > 0 ? Math.cos(time * 53) * fearTremor : 0;
+
+    this.handGroup.position.x = 0.32 + Math.cos(time * bobFreq * 0.5) * bobAmp + tx;
+    this.handGroup.position.y = -0.28 + Math.sin(time * bobFreq) * bobAmp + ty;
+
+    this.leftHandGroup.position.x = -0.34 - Math.cos(time * bobFreq * 0.5) * bobAmp * 0.7 - tx * 1.4;
+    this.leftHandGroup.position.y = -0.34 - Math.sin(time * bobFreq) * bobAmp * 0.7 + ty * 1.4;
+    this.leftHandGroup.rotation.z = fearTremor > 0 ? Math.sin(time * 38) * 0.06 : 0;
 
     // Lantern / Candle flame behavior (Evidence: flame_blue) — delayed & intermittent!
     const hasFlameBlue = ghost.evidence.includes('flame_blue');

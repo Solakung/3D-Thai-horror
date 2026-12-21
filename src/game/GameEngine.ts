@@ -92,6 +92,9 @@ export class GameEngine {
   private elOuija = document.getElementById('ouija-overlay')!;
   private elOuijaAnswer = document.getElementById('ouija-answer')!;
   private elOuijaCup = document.getElementById('ouija-ui-cup')!;
+  private elOuijaSanityVal = document.getElementById('ouija-sanity-val')!;
+  private elOuijaSanityFill = document.getElementById('ouija-sanity-fill')!;
+  private elOuijaTrembleWarn = document.getElementById('ouija-tremble-warn')!;
   private elResult = document.getElementById('result-overlay')!;
   private elLoading = document.getElementById('loading-status')!;
   private elRoomName = document.getElementById('room-name')!;
@@ -258,13 +261,15 @@ export class GameEngine {
     this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
-    this.elOuijaCup.classList.remove('shattered');
+    this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
+    this.elOuijaTrembleWarn.classList.add('hidden');
     this.elOuijaCup.style.left = '50%';
     this.elOuijaCup.style.top = '50%';
     this.resetTouchState();
 
     // Reset props & doors for a fresh night
     this.world.ouijaCup.visible = true;
+    this.world.ouijaCup.rotation.set(Math.PI, 0, 0);
     this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
     this.world.ghostJarLight.color.setHex(0xd93a26);
     this.world.ghostJarLight.intensity = 1.1;
@@ -357,6 +362,40 @@ export class GameEngine {
       .forEach((b) => (b.disabled = disabled));
   }
 
+  private async triggerOuijaTippedHunt(reason: 'tipped' | 'shattered'): Promise<void> {
+    if (this.ouijaBroken) return;
+    this.ouijaBroken = true;
+    this.ouijaBusy = false;
+    this.setOuijaButtonsDisabled(true);
+
+    if (reason === 'tipped') {
+      // Knock/tip the 3D glass cup sideways onto the board!
+      this.world.ouijaCup.rotation.set(Math.PI / 2, 0.35, 0.55);
+      this.world.ouijaCup.position.y = this.world.ouijaPos.y + 0.055;
+      this.elOuijaCup.classList.remove('trembling');
+      this.elOuijaCup.classList.add('tipped');
+      this.elOuijaAnswer.textContent = 'แกรก! มือสั่นจนทำแก้วล้มคว่ำ!! ผีหลุดออกจากถ้วยแล้ว!';
+      this.audio.play('object_drop', 0.95);
+    } else {
+      this.world.ouijaCup.visible = false;
+      this.elOuijaCup.classList.remove('trembling');
+      this.elOuijaCup.classList.add('shattered');
+      this.elOuijaAnswer.textContent = 'เพล้ง!! ถ้วยแก้วแตกคาฝ่ามือ!!';
+    }
+
+    this.audio.play('jumpscare', 0.9);
+    this.elDamageFlash.classList.add('flash');
+    setTimeout(() => this.elDamageFlash.classList.remove('flash'), 350);
+
+    await new Promise((r) => setTimeout(r, 850));
+    this.setPhase('playing');
+    this.lockPointer();
+    this.ghostCtrl.triggerCursedHunt(this.audio, {
+      onToast: (m, sp) => this.showToast(m, sp),
+      onLog: (e) => this.addLog(e),
+    });
+  }
+
   private async glideOuijaCup(tokens: string[], finalSummary: string): Promise<void> {
     this.ouijaBusy = true;
     this.setOuijaButtonsDisabled(true);
@@ -364,6 +403,19 @@ export class GameEngine {
 
     for (const tok of tokens) {
       if (this.state.phase !== 'ouija' || this.ouijaBroken) break;
+
+      // Gradual fear drain per letter as the cup moves!
+      this.sanity = Math.max(4, this.sanity - 2.6);
+
+      // If sanity dropped below threshold (<= 45%), trembling hand risks knocking the cup over!
+      if (this.sanity <= 45) {
+        const tipChance = this.sanity <= 28 ? 0.34 : 0.16;
+        if (Math.random() < tipChance) {
+          await this.triggerOuijaTippedHunt('tipped');
+          return;
+        }
+      }
+
       const [lx, ty] = this.getOuijaCoord(tok);
       this.elOuijaCup.style.left = `${lx}%`;
       this.elOuijaCup.style.top = `${ty}%`;
@@ -399,24 +451,12 @@ export class GameEngine {
     if (this.ouijaBroken || this.ouijaBusy) return;
     this.ouijaUses++;
 
-    const cost = question === 'near' ? 12 : question === 'room' ? 18 : question === 'evidence' ? 22 : 20;
-    this.sanity = Math.max(5, this.sanity - cost);
+    // Modest upfront chill; bulk of fear builds gradually during spelling & sitting!
+    this.sanity = Math.max(4, this.sanity - 4);
     this.audio.play('whisper_2', 0.85);
 
-    // Check cup shatter risk (Cursed Hunt!)
-    const shatterRisk = this.ouijaUses >= 4 || this.sanity < 22 || (this.ouijaUses >= 2 && Math.random() < 0.28);
-    if (shatterRisk) {
-      this.ouijaBroken = true;
-      this.world.ouijaCup.visible = false;
-      this.elOuijaCup.classList.add('shattered');
-      this.elOuijaAnswer.textContent = 'เพล้ง!! ถ้วยแก้วแตกคาฝ่ามือ!!';
-      await new Promise((r) => setTimeout(r, 550));
-      this.setPhase('playing');
-      this.lockPointer();
-      this.ghostCtrl.triggerCursedHunt(this.audio, {
-        onToast: (m, sp) => this.showToast(m, sp),
-        onLog: (e) => this.addLog(e),
-      });
+    if (this.ouijaUses >= 4 && Math.random() < 0.45) {
+      await this.triggerOuijaTippedHunt('shattered');
       return;
     }
 
@@ -1601,6 +1641,7 @@ export class GameEngine {
           this.playerRoom,
           this.playerPos,
           this.ghostCtrl.root.position,
+          this.sanity,
           this.ghostCtrl.isHunting,
           isMoving,
           (msg, logEntry) => {
@@ -1658,6 +1699,35 @@ export class GameEngine {
       );
       this.updateHotbarUI();
       this.updateHudCounters();
+    } else if (this.state.phase === 'ouija') {
+      // Gradual fear increase while sitting at the Phi Thuai Kaeo board!
+      this.state.elapsedSeconds += dt;
+      if (!this.ouijaBroken) {
+        const drainRate = this.ouijaBusy ? 3.2 : 2.3;
+        this.sanity = Math.max(4, this.sanity - drainRate * dt);
+        const s = Math.round(this.sanity);
+        this.elOuijaSanityVal.textContent = s <= 45 ? `${s}% (มือสั่น!)` : `${s}%`;
+        this.elOuijaSanityFill.style.width = `${s}%`;
+
+        const trembling = this.sanity <= 45;
+        this.elOuijaCup.classList.toggle('trembling', trembling);
+        this.elOuijaTrembleWarn.classList.toggle('hidden', !trembling);
+
+        if (trembling) {
+          this.world.ouijaCup.rotation.z = Math.sin(time * 42) * 0.09;
+          this.panicBreathCooldown -= dt;
+          if (this.panicBreathCooldown <= 0) {
+            this.panicBreathCooldown = 2.4 + Math.random() * 1.4;
+            this.audio.play(Math.random() > 0.45 ? 'heartbeat' : 'breathing', 0.65);
+          }
+          // Hesitating too long with very low sanity risks knocking the glass over!
+          if (!this.ouijaBusy && this.sanity <= 32 && Math.random() < dt * 0.16) {
+            void this.triggerOuijaTippedHunt('tipped');
+          }
+        } else {
+          this.world.ouijaCup.rotation.z = 0;
+        }
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
