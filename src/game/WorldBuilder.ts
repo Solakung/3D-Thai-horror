@@ -337,11 +337,12 @@ export class WorldBuilder {
     // Shrine <-> Bedroom divider (X = -0.2, Z = -9.8 .. -3.2)
     addWall(-0.2, -9.8, -0.2, -3.2);
 
-    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Portraits, Altar, Dim Lamps) ---
+    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Framed Ancestor Portraits, Altar, Dim Lamps) ---
     this.addYantBanner(scene, 0, 2.95, 3.55, 0); // Above front entrance!
     this.addYantBanner(scene, -5.2, 2.3, -9.62, 0); // Inside shrine room
-    this.addOldPortrait(scene, -4.02, 2.0, -1.6, Math.PI / 2);
-    this.addOldPortrait(scene, 4.02, 2.0, -1.6, -Math.PI / 2);
+    this.addOldPortrait(scene, -4.02, 2.0, -1.6, Math.PI / 2, 'assets/textures/portrait_grandma.jpg');
+    this.addOldPortrait(scene, 4.02, 2.0, -1.6, -Math.PI / 2, 'assets/textures/portrait_patriarch.jpg');
+    this.addOldPortrait(scene, 7.6, 2.15, -9.62, 0, 'assets/textures/portrait_grandma.jpg'); // Above Grandma's bed!
     this.addThaiAltar(scene, -6.5, -8.5);
 
     // Dim eerie interior warm lamps (flicker during ghost events/hunts!)
@@ -1041,38 +1042,34 @@ export class WorldBuilder {
     scene.add(mesh);
   }
 
-  private addOldPortrait(scene: THREE.Scene, x: number, y: number, z: number, rotY: number): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = 192;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#2d241c';
-      ctx.fillRect(0, 0, 192, 256);
-      ctx.fillStyle = '#736553';
-      ctx.fillRect(16, 16, 160, 224);
-      // Creepy faded silhouette portrait
-      ctx.fillStyle = '#1b1611';
-      ctx.beginPath();
-      ctx.arc(96, 98, 30, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(96, 188, 52, 56, 0, Math.PI, Math.PI * 2);
-      ctx.fill();
-      // Faint pale eyes
-      ctx.fillStyle = '#d9ccb2';
-      ctx.fillRect(83, 92, 5, 4);
-      ctx.fillRect(104, 92, 5, 4);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
+  private addOldPortrait(
+    scene: THREE.Scene,
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    imagePath: string
+  ): void {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = rotY;
+
+    // 3D dark teak antique frame
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x26170f, roughness: 0.82 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.0, 0.045), frameMat);
+    group.add(frame);
+
+    // Vintage sepia photograph
+    const tex = this.texLoader.load(imagePath);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.7, 0.92),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 })
+    const photo = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.64, 0.86),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.86 })
     );
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotY;
-    scene.add(mesh);
+    photo.position.z = 0.026;
+    group.add(photo);
+
+    scene.add(group);
   }
 
   private addThaiAltar(scene: THREE.Scene, x: number, z: number): void {
