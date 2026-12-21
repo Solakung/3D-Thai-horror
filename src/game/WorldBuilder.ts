@@ -31,6 +31,11 @@ export interface WorldHandles {
   radioOn: boolean;
   houseLights: THREE.PointLight[];
   poltergeistProps: THREE.Object3D[];
+  buddhaAltarPos: THREE.Vector3;
+  altarUnderLight: THREE.PointLight | null;
+  lightningLight: THREE.DirectionalLight;
+  rainParticles: THREE.Points;
+  fireflyParticles: THREE.Points;
 }
 
 export class WorldBuilder {
@@ -577,6 +582,8 @@ export class WorldBuilder {
       scene.add(cHall);
     }
 
+    const buddhaAltarPos = new THREE.Vector3(-6.5, 1.5, -8.25);
+    let altarUnderLight: THREE.PointLight | null = null;
     if (buddhaWoodModel) {
       buddhaWoodModel.position.set(-6.5, 1.53, -8.62);
       buddhaWoodModel.rotation.y = Math.PI; // Face +Z toward Shrine Room doorway
@@ -588,15 +595,15 @@ export class WorldBuilder {
           mat.color.multiplyScalar(0.62);
           mat.roughness = 0.78;
           mesh.material = mat;
+          mesh.userData = { interactType: 'buddha_altar' };
         }
       });
       scene.add(buddhaWoodModel);
 
       // Dramatic eerie amber-red under-glow casting shadows up across the carved wooden face
-      const altarUnderLight = new THREE.PointLight(0xff5b24, 1.35, 3.8, 1.7);
+      altarUnderLight = new THREE.PointLight(0xff5b24, 1.35, 3.8, 1.7);
       altarUnderLight.position.set(-6.5, 1.58, -8.12);
       scene.add(altarUnderLight);
-      houseLights.push(altarUnderLight);
     }
 
     if (incenseBowlModel) {
@@ -803,6 +810,60 @@ export class WorldBuilder {
     this.addOldBed(scene, 7.6, -7.8, colliders, oldBedModel);
     this.addStorageCrates(scene, 8.2, -1.8, colliders, poltergeistProps, antiqueChestModel);
 
+    // 9. Atmospheric Weather: Outdoor Rain Drizzle, Banana-Grove Fireflies & Periodic Lightning!
+    const lightningLight = new THREE.DirectionalLight(0xcce2ff, 0);
+    lightningLight.position.set(16, 26, 12);
+    scene.add(lightningLight);
+
+    const rainCount = 420;
+    const rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount; i++) {
+      let rx = (Math.random() - 0.5) * 40;
+      let rz = (Math.random() - 0.5) * 38;
+      // Keep raindrops outside the roofed wooden house footprint so rain never leaks through ceiling!
+      if (rx > -10.4 && rx < 10.4 && rz > -10.2 && rz < 3.7) {
+        rz = rz < -3 ? -10.8 - Math.random() * 6 : 4.2 + Math.random() * 12;
+      }
+      rainPositions[i * 3] = rx;
+      rainPositions[i * 3 + 1] = 0.4 + Math.random() * 14.5;
+      rainPositions[i * 3 + 2] = rz;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.PointsMaterial({
+      color: 0xaac4de,
+      size: 0.085,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const rainParticles = new THREE.Points(rainGeo, rainMat);
+    scene.add(rainParticles);
+
+    const fireflyCount = 44;
+    const ffPositions = new Float32Array(fireflyCount * 3);
+    for (let i = 0; i < fireflyCount; i++) {
+      let fx = (Math.random() - 0.5) * 30;
+      let fz = (Math.random() - 0.5) * 30;
+      if (fx > -10.6 && fx < 10.6 && fz > -10.5 && fz < 4.5) {
+        fx = fx < 0 ? -11.2 - Math.random() * 4 : 11.2 + Math.random() * 4;
+      }
+      ffPositions[i * 3] = fx;
+      ffPositions[i * 3 + 1] = 0.7 + Math.random() * 2.4;
+      ffPositions[i * 3 + 2] = fz;
+    }
+    const ffGeo = new THREE.BufferGeometry();
+    ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPositions, 3));
+    const ffMat = new THREE.PointsMaterial({
+      color: 0xd9ff73,
+      size: 0.14,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const fireflyParticles = new THREE.Points(ffGeo, ffMat);
+    scene.add(fireflyParticles);
+
     return {
       colliders,
       doors,
@@ -822,6 +883,11 @@ export class WorldBuilder {
       radioOn: false,
       houseLights,
       poltergeistProps,
+      buddhaAltarPos,
+      altarUnderLight,
+      lightningLight,
+      rainParticles,
+      fireflyParticles,
     };
   }
 

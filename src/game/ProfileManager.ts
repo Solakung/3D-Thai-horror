@@ -31,6 +31,13 @@ export interface LoadoutConfig {
   mirrorSpeedMult: number;
 }
 
+export interface GameSettings {
+  sensitivity: number; // 0.4 .. 2.0 (default 1.0)
+  masterVolume: number; // 0 .. 1 (default 0.85)
+  ambienceVolume: number; // 0 .. 1 (default 0.8)
+  lowGraphics: boolean;
+}
+
 export interface PlayerProfile {
   playerName: string;
   difficulty: DifficultyId;
@@ -41,6 +48,7 @@ export interface PlayerProfile {
   currentStreak: number;
   bestStreak: number;
   discoveredGhosts: GhostId[];
+  settings: GameSettings;
 }
 
 export const DIFFICULTIES: DifficultyConfig[] = [
@@ -155,6 +163,12 @@ export class ProfileManager {
       currentStreak: 0,
       bestStreak: 0,
       discoveredGhosts: [],
+      settings: {
+        sensitivity: 1.0,
+        masterVolume: 0.85,
+        ambienceVolume: 0.8,
+        lowGraphics: false,
+      },
     };
   }
 
@@ -170,6 +184,11 @@ export class ProfileManager {
       const validLoadout = LOADOUTS.some((l) => l.id === parsed.loadout)
         ? (parsed.loadout as LoadoutId)
         : def.loadout;
+      const rawSet = (parsed.settings ?? {}) as Partial<GameSettings>;
+      const clamp = (val: unknown, min: number, max: number, fallback: number): number => {
+        const n = Number(val);
+        return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+      };
       return {
         playerName:
           typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
@@ -185,6 +204,12 @@ export class ProfileManager {
         discoveredGhosts: Array.isArray(parsed.discoveredGhosts)
           ? Array.from(new Set(parsed.discoveredGhosts as GhostId[]))
           : [],
+        settings: {
+          sensitivity: clamp(rawSet.sensitivity, 0.4, 2.0, def.settings.sensitivity),
+          masterVolume: clamp(rawSet.masterVolume, 0, 1, def.settings.masterVolume),
+          ambienceVolume: clamp(rawSet.ambienceVolume, 0, 1, def.settings.ambienceVolume),
+          lowGraphics: Boolean(rawSet.lowGraphics),
+        },
       };
     } catch {
       return def;
@@ -212,6 +237,14 @@ export class ProfileManager {
 
   public setLoadout(id: LoadoutId): void {
     this.profile.loadout = id;
+    this.save();
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): void {
+    this.profile.settings = {
+      ...this.profile.settings,
+      ...partial,
+    };
     this.save();
   }
 

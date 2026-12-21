@@ -663,6 +663,68 @@ export class OccultToolsManager {
     return true;
   }
 
+  public findNearbyPlacedTool(
+    pos: THREE.Vector3
+  ): { type: 'incense' | 'holy_water' | 'yant'; index: number; label: string } | null {
+    let bestDist = 1.95;
+    let found: { type: 'incense' | 'holy_water' | 'yant'; index: number; label: string } | null = null;
+
+    this.placedIncense.forEach((inc, idx) => {
+      const d = Math.hypot(pos.x - inc.pos.x, pos.z - inc.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        found = { type: 'incense', index: idx, label: 'เก็บกระถางธูปคืน' };
+      }
+    });
+
+    this.placedHolyWater.forEach((hw, idx) => {
+      const d = Math.hypot(pos.x - hw.pos.x, pos.z - hw.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        found = { type: 'holy_water', index: idx, label: 'เก็บขันน้ำมนต์คืน' };
+      }
+    });
+
+    this.placedYants.forEach((yt, idx) => {
+      if (!yt.active) return;
+      const d = Math.hypot(pos.x - yt.pos.x, pos.z - yt.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        found = { type: 'yant', index: idx, label: 'เก็บผ้ายันต์แดงคืน' };
+      }
+    });
+
+    return found;
+  }
+
+  public pickupPlacedTool(type: 'incense' | 'holy_water' | 'yant', index: number): boolean {
+    if (type === 'incense') {
+      const item = this.placedIncense[index];
+      if (!item) return false;
+      this.worldContainer.remove(item.group);
+      this.placedIncense.splice(index, 1);
+      this.counts.incense++;
+      return true;
+    }
+    if (type === 'holy_water') {
+      const item = this.placedHolyWater[index];
+      if (!item) return false;
+      this.worldContainer.remove(item.group);
+      this.placedHolyWater.splice(index, 1);
+      this.counts.holy_water++;
+      return true;
+    }
+    if (type === 'yant') {
+      const item = this.placedYants[index];
+      if (!item || !item.active) return false;
+      this.worldContainer.remove(item.group);
+      this.placedYants.splice(index, 1);
+      this.counts.yant++;
+      return true;
+    }
+    return false;
+  }
+
   public update(
     dt: number,
     time: number,

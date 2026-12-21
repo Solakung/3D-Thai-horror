@@ -43,7 +43,11 @@ export type SfxName =
   | 'dog_howl_2'
   | 'dog_howl_3'
   | 'thai_pi_mon'
-  | 'thai_piphat_mon';
+  | 'thai_piphat_mon'
+  | 'thunder_rumble'
+  | 'jumpscare_scream'
+  | 'rain_drips'
+  | 'window_slam';
 
 const SFX_LIST: SfxName[] = [
   'whisper_1',
@@ -91,6 +95,10 @@ const SFX_LIST: SfxName[] = [
   'dog_howl_3',
   'thai_pi_mon',
   'thai_piphat_mon',
+  'thunder_rumble',
+  'jumpscare_scream',
+  'rain_drips',
+  'window_slam',
 ];
 
 export class AudioManager {
@@ -99,12 +107,15 @@ export class AudioManager {
   private ambienceGain: GainNode | null = null;
   private indoorBedGain: GainNode | null = null;
   private outdoorBedGain: GainNode | null = null;
+  private rainBedGain: GainNode | null = null;
   private bedsStarted = false;
   private buffers = new Map<SfxName, AudioBuffer>();
   private muted = false;
   private started = false;
   private cricketTimer = 0;
   private thaiMusicTimer = 24;
+  private masterVolumeLevel = 0.85;
+  private ambienceVolumeLevel = 0.8;
 
   public async init(): Promise<void> {
     if (this.started) {
@@ -118,17 +129,28 @@ export class AudioManager {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.85;
+    this.masterGain.gain.value = this.muted ? 0 : this.masterVolumeLevel;
     this.masterGain.connect(this.ctx.destination);
 
     this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = 0.22;
+    this.ambienceGain.gain.value = 0.22 * this.ambienceVolumeLevel;
     this.ambienceGain.connect(this.masterGain);
 
     this.started = true;
     this.startNightDrone();
     // Preload atmosphere beds immediately, then stream remaining SFX gently in background
     void this.preloadAll();
+  }
+
+  public setMasterVolume(vol: number): void {
+    this.masterVolumeLevel = Math.max(0, Math.min(1, vol));
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolumeLevel, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  public setAmbienceVolume(vol: number): void {
+    this.ambienceVolumeLevel = Math.max(0, Math.min(1, vol));
   }
 
   private async fetchAndDecode(name: SfxName): Promise<void> {
@@ -154,11 +176,17 @@ export class AudioManager {
 
   private async preloadAll(): Promise<void> {
     if (!this.ctx) return;
-    // Prioritize indoor/outdoor ambience loops so beds start immediately
-    await Promise.all([this.fetchAndDecode('wood_murmur'), this.fetchAndDecode('dead_forest')]);
+    // Prioritize indoor/outdoor ambience & rain loops so beds start immediately
+    await Promise.all([
+      this.fetchAndDecode('wood_murmur'),
+      this.fetchAndDecode('dead_forest'),
+      this.fetchAndDecode('rain_drips'),
+    ]);
     this.startAtmosphereBeds();
 
-    const remaining = SFX_LIST.filter((n) => n !== 'wood_murmur' && n !== 'dead_forest');
+    const remaining = SFX_LIST.filter(
+      (n) => n !== 'wood_murmur' && n !== 'dead_forest' && n !== 'rain_drips'
+    );
     const batchSize = 3;
     for (let i = 0; i < remaining.length; i += batchSize) {
       const slice = remaining.slice(i, i + batchSize);
@@ -198,6 +226,7 @@ export class AudioManager {
     if (!this.ctx || !this.ambienceGain || this.bedsStarted) return;
     const woodBuf = this.buffers.get('wood_murmur');
     const forestBuf = this.buffers.get('dead_forest');
+    const rainBuf = this.buffers.get('rain_drips');
     if (woodBuf) {
       const src = this.ctx.createBufferSource();
       src.buffer = woodBuf;
@@ -218,15 +247,29 @@ export class AudioManager {
       this.outdoorBedGain.connect(this.ambienceGain);
       src.start();
     }
+    if (rainBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = rainBuf;
+      src.loop = true;
+      this.rainBedGain = this.ctx.createGain();
+      this.rainBedGain.gain.value = 0.24;
+      src.connect(this.rainBedGain);
+      this.rainBedGain.connect(this.ambienceGain);
+      src.start();
+    }
     this.bedsStarted = true;
   }
 
   public updateAmbience(dt: number, inSafeZone: boolean, sanity: number, isHunting: boolean): void {
     if (!this.ctx || !this.ambienceGain || this.muted) return;
-    const targetVol = isHunting ? 0.45 : inSafeZone ? 0.2 : 0.28 + (100 - sanity) * 0.0022;
-    this.ambienceGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.3);
+    const baseTarget = isHunting ? 0.45 : inSafeZone ? 0.2 : 0.28 + (100 - sanity) * 0.0022;
+    this.ambienceGain.gain.setTargetAtTime(
+      baseTarget * this.ambienceVolumeLevel,
+      this.ctx.currentTime,
+      0.3
+    );
 
-    // Crossfade indoor creaking wood murmur vs outdoor dead forest wind
+    // Crossfade indoor creaking wood murmur vs outdoor dead forest & rain drips
     if (this.indoorBedGain) {
       const indoorTarget = inSafeZone ? 0.02 : isHunting ? 0.72 : 0.45 + (100 - sanity) * 0.002;
       this.indoorBedGain.gain.setTargetAtTime(indoorTarget, this.ctx.currentTime, 0.6);
@@ -234,6 +277,10 @@ export class AudioManager {
     if (this.outdoorBedGain) {
       const outdoorTarget = inSafeZone ? 0.48 : 0.06;
       this.outdoorBedGain.gain.setTargetAtTime(outdoorTarget, this.ctx.currentTime, 0.6);
+    }
+    if (this.rainBedGain) {
+      const rainTarget = inSafeZone ? 0.28 : 0.1;
+      this.rainBedGain.gain.setTargetAtTime(rainTarget, this.ctx.currentTime, 0.6);
     }
 
     // Subtle procedural night cricket chirp outside
@@ -244,13 +291,17 @@ export class AudioManager {
     }
 
     // Haunting distant Thai Pi Mon (ธรณีกรรแสง เดี่ยวปี่มอญ) drifting inside the house at low sanity!
-    if (!inSafeZone && !isHunting && sanity < 72) {
+    if (!inSafeZone && !isHunting && sanity < 72 && this.ambienceVolumeLevel > 0.05) {
       this.thaiMusicTimer -= dt;
       if (this.thaiMusicTimer <= 0) {
         this.thaiMusicTimer = 42 + Math.random() * 26;
         const pick = Math.random() < 0.65 ? 'thai_pi_mon' : 'thai_piphat_mon';
         if (this.buffers.has(pick)) {
-          this.play(pick, 0.22 + (72 - sanity) * 0.0025, 0.96);
+          this.play(
+            pick,
+            (0.22 + (72 - sanity) * 0.0025) * this.ambienceVolumeLevel,
+            0.96
+          );
         }
       }
     }
@@ -403,7 +454,11 @@ export class AudioManager {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.masterVolumeLevel,
+        this.ctx.currentTime,
+        0.05
+      );
     }
     return this.muted;
   }

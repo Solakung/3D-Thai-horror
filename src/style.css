@@ -1885,3 +1885,165 @@ body.is-touch .hud-controls-tip {
     padding: 16px 14px;
   }
 }
+
+/* =========================================================
+   JUMPSCARE STROBE, PARCHMENT FLOORPLAN & SETTINGS MODAL
+   ========================================================= */
+#jumpscare-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(255, 65, 45, 0.14) 20%, rgba(120, 8, 5, 0.88) 100%);
+}
+
+#jumpscare-overlay.active {
+  opacity: 1;
+  animation: jumpscareStrobe 0.11s infinite steps(2);
+}
+
+@keyframes jumpscareStrobe {
+  0% {
+    background: radial-gradient(circle at center, rgba(255, 220, 210, 0.28) 15%, rgba(165, 10, 6, 0.92) 95%);
+  }
+  100% {
+    background: radial-gradient(circle at center, rgba(25, 0, 0, 0.12) 25%, rgba(8, 0, 0, 0.95) 100%);
+  }
+}
+
+.floorplan-box {
+  background: rgba(54, 34, 20, 0.08);
+  border: 1.5px solid rgba(54, 34, 20, 0.28);
+  border-radius: 5px;
+  padding: 6px 8px 5px;
+}
+
+.floorplan-svg {
+  width: 100%;
+  max-height: 185px;
+  display: block;
+}
+
+.fp-room {
+  fill: rgba(122, 86, 52, 0.13);
+  stroke: #4c2d1b;
+  stroke-width: 1.6;
+}
+
+.fp-room.safe {
+  fill: rgba(70, 128, 86, 0.13);
+  stroke-dasharray: 4 3;
+}
+
+.fp-label {
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 600;
+  fill: #3b2013;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.fp-marker-label {
+  font-family: var(--font-body);
+  font-size: 7px;
+  fill: #662016;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.fp-player-ring {
+  fill: none;
+  stroke: #c42416;
+  stroke-width: 1.8;
+  opacity: 0.7;
+  animation: mapPing 1.3s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes mapPing {
+  0% { transform: scale(0.7); opacity: 0.9; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+.floorplan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.settings-card {
+  width: min(500px, 94vw);
+  text-align: left;
+  padding: 24px 26px;
+}
+
+.settings-card h2 {
+  font-size: 1.85rem;
+  margin-bottom: 4px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0 22px;
+}
+
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: rgba(255, 240, 215, 0.04);
+  border: 1px solid rgba(226, 185, 128, 0.18);
+  border-radius: 5px;
+}
+
+.setting-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+  color: var(--text-light);
+}
+
+.setting-row-head strong {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.setting-slider {
+  width: 100%;
+  accent-color: #d98c3b;
+  cursor: pointer;
+}
+
+.setting-toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.setting-toggle-row input {
+  width: 18px;
+  height: 18px;
+  accent-color: #d98c3b;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.setting-desc {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+

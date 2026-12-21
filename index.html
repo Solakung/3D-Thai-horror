@@ -36,6 +36,7 @@
     <div id="hunt-overlay"></div>
     <div id="panic-overlay"></div>
     <div id="damage-flash"></div>
+    <div id="jumpscare-overlay"></div>
     <div id="faint-overlay">
       <div class="faint-text">ขวัญกระเจิง... สติกำลังดับวูบ...</div>
     </div>
@@ -130,6 +131,7 @@
         <div class="title-actions">
           <button id="btn-start-game" class="btn-primary">ก้าวเข้าสู่เขตอาถรรพ์</button>
           <button id="btn-open-bestiary" class="btn-secondary">📖 ทำเนียบผี (<span id="btn-bestiary-count">0/6</span>)</button>
+          <button id="btn-open-settings-lobby" class="btn-ghost">⚙ ตั้งค่า</button>
           <button id="btn-toggle-guide" class="btn-ghost">คู่มือการเล่น</button>
         </div>
 
@@ -330,6 +332,7 @@
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">เล่นต่อ</button>
           <button id="btn-pause-journal" class="btn-secondary">เปิดสมุดบันทึก</button>
+          <button id="btn-open-settings-pause" class="btn-secondary">⚙ ตั้งค่า</button>
           <button id="btn-restart-pause" class="btn-ghost">เริ่มคืนใหม่ (สุ่มผีใหม่)</button>
         </div>
       </div>
@@ -347,6 +350,68 @@
 
           <h3 class="section-heading">1. ติ๊กหลักฐานอาถรรพ์ที่พบ</h3>
           <div id="evidence-checklist" class="evidence-list"></div>
+
+          <h3 class="section-heading">2. แผนผังเรือนไม้ &amp; ตำแหน่งปัจจุบัน</h3>
+          <div class="floorplan-box">
+            <svg id="house-floorplan-svg" class="floorplan-svg" viewBox="0 0 240 278" aria-label="แผนผังเรือนไม้ร้าง">
+              <!-- Back Veranda -->
+              <rect x="20" y="7" width="200" height="31" class="fp-room" />
+              <text x="120" y="25" class="fp-label">ชานหลังบ้าน</text>
+
+              <!-- Shrine Room (NW) -->
+              <rect x="20" y="38" width="98" height="59" class="fp-room" />
+              <text x="69" y="88" class="fp-label">ห้องพระ</text>
+              <circle cx="55" cy="50" r="3.6" fill="#c47c24" />
+              <text x="55" y="61" class="fp-marker-label">หิ้งพระ</text>
+              <circle cx="78" cy="64" r="3.2" fill="#9c261b" />
+              <text x="95" y="66" class="fp-marker-label">หม้อ</text>
+
+              <!-- Grandma's Bedroom (NE) -->
+              <rect x="118" y="38" width="102" height="59" class="fp-room" />
+              <text x="172" y="88" class="fp-label">ห้องนอนยาย</text>
+              <rect x="121" y="61" width="8" height="14" rx="1.5" fill="#5e3a20" />
+              <text x="139" y="70" class="fp-marker-label">ตู้</text>
+
+              <!-- Kitchen (W) -->
+              <rect x="20" y="97" width="58" height="60" class="fp-room" />
+              <text x="49" y="130" class="fp-label">ห้องครัว</text>
+
+              <!-- Main Hall (C) -->
+              <rect x="78" y="97" width="84" height="60" class="fp-room" />
+              <text x="120" y="113" class="fp-label">ห้องโถงกลาง</text>
+              <circle cx="118" cy="126" r="3.4" fill="#63261b" />
+              <text x="118" y="138" class="fp-marker-label">ผีถ้วยแก้ว</text>
+
+              <!-- Storage Room (E) -->
+              <rect x="162" y="97" width="58" height="60" class="fp-room" />
+              <text x="191" y="126" class="fp-label">ห้องเก็บของ</text>
+              <rect x="170" y="147" width="13" height="7" rx="1.5" fill="#5e3a20" />
+              <text x="195" y="153" class="fp-marker-label">ตู้</text>
+
+              <!-- Front Porch -->
+              <rect x="60" y="157" width="120" height="25" class="fp-room" />
+              <text x="120" y="173" class="fp-label">ชานหน้าบ้าน</text>
+
+              <!-- Yard (Safe Zone) -->
+              <rect x="8" y="182" width="224" height="88" class="fp-room safe" />
+              <text x="120" y="200" class="fp-label">ลานหน้าบ้าน (เขตปลอดภัย)</text>
+              <circle cx="72" cy="227" r="4" fill="#b87a24" />
+              <text x="72" y="239" class="fp-marker-label">ศาลพระภูมิ</text>
+              <rect x="155" y="224" width="14" height="9" rx="1.5" fill="#4f6c48" />
+              <text x="162" y="242" class="fp-marker-label">โต๊ะส่งคำตอบ</text>
+
+              <!-- Live Player Position Dot -->
+              <g id="map-player-dot" transform="translate(120, 250)">
+                <circle cx="0" cy="0" r="6" class="fp-player-ring" />
+                <circle cx="0" cy="0" r="4.2" fill="#d92b1c" stroke="#fff7e6" stroke-width="1.5" />
+              </g>
+            </svg>
+            <div class="floorplan-legend">
+              <span>🔴 ตำแหน่งคุณ</span>
+              <span>🟫 ตู้ซ่อนผี (2)</span>
+              <span>🟡 หิ้งพระ/ศาล</span>
+            </div>
+          </div>
 
           <h3 class="section-heading">บันทึกเหตุการณ์ในเรือน</h3>
           <ul id="event-log-list" class="event-log-list">
@@ -412,6 +477,85 @@
         <div class="bestiary-footer">
           <span class="bestiary-tip">ระบุชนิดผีให้ถูกต้องเพื่อปลดล็อกประวัติ ตำนาน และหลักฐานทั้ง 3 อย่าง</span>
           <button id="btn-reset-stats" class="btn-danger-ghost">ล้างสถิติและทำเนียบผี</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal (ตั้งค่าความไว, เสียง, กราฟิกประหยัดแบต) -->
+    <div id="settings-overlay" class="screen-overlay hidden">
+      <div class="modal-card settings-card">
+        <div class="bestiary-header">
+          <div>
+            <p class="title-eyebrow" style="margin-bottom: 2px">บันทึกอัตโนมัติในเครื่อง</p>
+            <h2>⚙ ตั้งค่าเกม</h2>
+          </div>
+          <button id="btn-close-settings" class="btn-close" aria-label="ปิดหน้าตั้งค่า">✕ ปิด</button>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-row-head">
+              <span>ความไวเมาส์ / การปัดหน้าจอ</span>
+              <strong id="val-sensitivity">100%</strong>
+            </div>
+            <input
+              type="range"
+              id="opt-sensitivity"
+              class="setting-slider"
+              min="40"
+              max="200"
+              step="5"
+              value="100"
+            />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row-head">
+              <span>ความดังเสียงรวม (Master Volume)</span>
+              <strong id="val-master-vol">85%</strong>
+            </div>
+            <input
+              type="range"
+              id="opt-master-vol"
+              class="setting-slider"
+              min="0"
+              max="100"
+              step="5"
+              value="85"
+            />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row-head">
+              <span>เสียงบรรยากาศ &amp; ปี่มอญหลอน</span>
+              <strong id="val-ambience-vol">80%</strong>
+            </div>
+            <input
+              type="range"
+              id="opt-ambience-vol"
+              class="setting-slider"
+              min="0"
+              max="100"
+              step="5"
+              value="80"
+            />
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-row-head" style="margin-bottom: 2px">
+                  <span>โหมดกราฟิกประหยัดแบต (มือถือ / เครื่องสเปกเบา)</span>
+                </div>
+                <div class="setting-desc">ปิดอนุภาคฝนตก 3D และลดความละเอียดพิกเซลเพื่อให้เฟรมเรตลื่นขึ้น</div>
+              </div>
+              <input type="checkbox" id="opt-low-graphics" />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-close-settings-done" class="btn-primary">บันทึกและปิด</button>
         </div>
       </div>
     </div>

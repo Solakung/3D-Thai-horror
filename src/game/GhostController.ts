@@ -250,6 +250,30 @@ export class GhostController {
     this.mirrorSpeedMult = mirrorSpeedMult;
   }
 
+  public delayHuntCooldown(extraSec: number): void {
+    this.huntCooldown += extraSec;
+  }
+
+  public tickMixer(dt: number): void {
+    if (this.mixer) this.mixer.update(dt);
+  }
+
+  public showJumpscarePose(cameraPos: THREE.Vector3, yaw: number): void {
+    const fwdX = -Math.sin(yaw);
+    const fwdZ = -Math.cos(yaw);
+    this.root.visible = true;
+    this.root.rotation.set(0, Math.atan2(-fwdX, -fwdZ), 0);
+    // Position the ghost's face ~0.88m right in front of the player's eyes!
+    this.root.position.set(
+      cameraPos.x + fwdX * 0.88,
+      cameraPos.y - 1.38 - this.ghost.floatHeight,
+      cameraPos.z + fwdZ * 0.88
+    );
+    this.ghostLight.color.setHex(0xff3b2b);
+    this.ghostLight.intensity = 6.5;
+    this.setAnimState('hunt');
+  }
+
   public triggerCursedHunt(
     audio: AudioManager,
     callbacks: { onToast: (msg: string, spooky?: boolean) => void; onLog: (entry: string) => void }
@@ -573,12 +597,8 @@ export class GhostController {
         distToPlayer < 1.25 &&
         (!blockedByDoor || ghostRoom === playerRoom)
       ) {
-        audio.play('pmh_jumpscare', 1.0);
-        audio.play('body_fall', 0.95);
-        audio.play('hit', 0.85);
         this.isHunting = false;
         this.playerDetectedDuringHunt = false;
-        this.setAnimState('idle');
         this.setFrontDoorLocked(world, false);
         callbacks.onHuntStateChange(false);
         callbacks.onPlayerCaught();

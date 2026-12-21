@@ -66,7 +66,15 @@ export class GameEngine {
   private ouijaBroken = false;
   private ouijaBusy = false;
   private ghostJarSealed = false;
+  private buddhaPrayed = false;
+  private altarCandlesSnuffed = false;
   private hidingWardrobe: WardrobeHidingSpot | null = null;
+  private isJumpscaring = false;
+  private jumpscareTimer = 0;
+  private jumpscareFallPlayed = false;
+  private lightningCooldown = 16 + Math.random() * 14;
+  private lightningFlashTimer = 0;
+  private thunderPendingTimer = 0;
 
   // Mobile / Touch Input
   private isTouchDevice = false;
@@ -83,8 +91,20 @@ export class GameEngine {
   private raycaster = new THREE.Raycaster();
   private screenCenter = new THREE.Vector2(0, 0);
   private currentInteractTarget: {
-    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar' | 'wardrobe';
+    type:
+      | 'door'
+      | 'friend'
+      | 'submit_table'
+      | 'spirit_house'
+      | 'ouija'
+      | 'radio'
+      | 'ghost_jar'
+      | 'wardrobe'
+      | 'buddha_altar'
+      | 'pickup_tool';
     id?: string;
+    toolType?: 'incense' | 'holy_water' | 'yant';
+    toolIndex?: number;
     prompt: string;
     shortLabel: string;
   } | null = null;
@@ -107,6 +127,15 @@ export class GameEngine {
   private elResult = document.getElementById('result-overlay')!;
   private elBestiary = document.getElementById('bestiary-overlay')!;
   private elBestiaryGrid = document.getElementById('bestiary-grid')!;
+  private elSettings = document.getElementById('settings-overlay')!;
+  private elOptSensitivity = document.getElementById('opt-sensitivity') as HTMLInputElement;
+  private elValSensitivity = document.getElementById('val-sensitivity')!;
+  private elOptMasterVol = document.getElementById('opt-master-vol') as HTMLInputElement;
+  private elValMasterVol = document.getElementById('val-master-vol')!;
+  private elOptAmbienceVol = document.getElementById('opt-ambience-vol') as HTMLInputElement;
+  private elValAmbienceVol = document.getElementById('val-ambience-vol')!;
+  private elOptLowGraphics = document.getElementById('opt-low-graphics') as HTMLInputElement;
+  private elMapPlayerDot = document.getElementById('map-player-dot')!;
   private elLobbyNameInput = document.getElementById('lobby-player-name') as HTMLInputElement;
   private elLobbyLocalSlotName = document.getElementById('lobby-local-slot-name')!;
   private elLobbyLoadoutList = document.getElementById('lobby-loadout-list')!;
@@ -124,6 +153,7 @@ export class GameEngine {
   private elHuntOverlay = document.getElementById('hunt-overlay')!;
   private elPanicOverlay = document.getElementById('panic-overlay')!;
   private elDamageFlash = document.getElementById('damage-flash')!;
+  private elJumpscareOverlay = document.getElementById('jumpscare-overlay')!;
   private elFaintOverlay = document.getElementById('faint-overlay')!;
   private elWardrobeOverlay = document.getElementById('wardrobe-overlay')!;
   private elEvidenceList = document.getElementById('evidence-checklist')!;
@@ -173,6 +203,7 @@ export class GameEngine {
     this.bindUI();
     this.bindInputs();
     this.bindTouchControls();
+    this.applySettings();
     this.renderLobbyUI();
     this.renderJournalUI();
   }
@@ -237,6 +268,7 @@ export class GameEngine {
     this.world = await this.worldBuilder.build(this.scene, (msg) => {
       this.elLoading.textContent = msg;
     });
+    this.applySettings();
     this.elLoading.textContent = 'กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...';
     await this.tools.loadRealLanternModel();
     await this.startNewNight(false);
@@ -257,6 +289,8 @@ export class GameEngine {
     this.playerPos.set(0, 1.65, 13.8);
     this.yaw = 0;
     this.pitch = 0;
+    this.camera.fov = 70;
+    this.camera.updateProjectionMatrix();
     this.sanity = diff.startSanity;
     this.playerRoom = 'yard';
     this.mirrorHeldRight = false;
@@ -266,6 +300,9 @@ export class GameEngine {
     this.legsRoll = 0;
     this.isFainting = false;
     this.faintTimer = 0;
+    this.isJumpscaring = false;
+    this.jumpscareTimer = 0;
+    this.jumpscareFallPlayed = false;
     this.lowSanityWarned = false;
     this.panicBreathCooldown = 0;
     this.spiritPrayLeft = diff.spiritPrays + loadout.extraSpiritPrays;
@@ -277,6 +314,8 @@ export class GameEngine {
     this.ouijaBroken = false;
     this.ouijaBusy = false;
     this.ghostJarSealed = false;
+    this.buddhaPrayed = false;
+    this.altarCandlesSnuffed = false;
     this.hidingWardrobe = null;
     this.isSprinting = false;
     this.tools.handGroup.visible = true;
@@ -285,6 +324,7 @@ export class GameEngine {
     this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
+    this.elJumpscareOverlay.classList.remove('active');
     this.elWardrobeOverlay.classList.remove('active');
     this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
     this.elOuijaTrembleWarn.classList.add('hidden');
@@ -298,6 +338,7 @@ export class GameEngine {
     this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
     this.world.ghostJarLight.color.setHex(0xd93a26);
     this.world.ghostJarLight.intensity = 1.1;
+    if (this.world.altarUnderLight) this.world.altarUnderLight.intensity = 1.35;
     if (this.world.ghostJar) this.world.ghostJar.rotation.z = 0;
     this.world.radioOn = false;
     this.world.radioLight.intensity = 0;
@@ -308,6 +349,8 @@ export class GameEngine {
       d.currentAngle = d.closedAngle;
       d.pivot.rotation.y = d.closedAngle;
     }
+
+    this.applySettings();
 
     this.tools.resetAll(loadout);
     this.ghostCtrl.configureRun(diff.huntDurationSec, diff.huntSpeedMult, loadout.mirrorSpeedMult);
@@ -540,6 +583,7 @@ export class GameEngine {
       this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
       this.renderLobbyUI();
       await this.audio.init();
+      this.applySettings();
       await this.startNewNight(true);
     });
 
@@ -560,6 +604,43 @@ export class GameEngine {
 
     document.getElementById('btn-close-bestiary')!.addEventListener('click', () => {
       this.elBestiary.classList.add('hidden');
+    });
+
+    const openSettings = () => {
+      this.syncSettingsUI();
+      this.elSettings.classList.remove('hidden');
+    };
+    const closeSettings = () => {
+      this.elSettings.classList.add('hidden');
+    };
+    document.getElementById('btn-open-settings-lobby')!.addEventListener('click', openSettings);
+    document.getElementById('btn-open-settings-pause')!.addEventListener('click', openSettings);
+    document.getElementById('btn-close-settings')!.addEventListener('click', closeSettings);
+    document.getElementById('btn-close-settings-done')!.addEventListener('click', closeSettings);
+
+    this.elOptSensitivity.addEventListener('input', () => {
+      const pct = Number(this.elOptSensitivity.value);
+      this.profileMgr.updateSettings({ sensitivity: pct / 100 });
+      this.elValSensitivity.textContent = `${pct}%`;
+    });
+
+    this.elOptMasterVol.addEventListener('input', () => {
+      const pct = Number(this.elOptMasterVol.value);
+      this.profileMgr.updateSettings({ masterVolume: pct / 100 });
+      this.elValMasterVol.textContent = `${pct}%`;
+      this.applySettings();
+    });
+
+    this.elOptAmbienceVol.addEventListener('input', () => {
+      const pct = Number(this.elOptAmbienceVol.value);
+      this.profileMgr.updateSettings({ ambienceVolume: pct / 100 });
+      this.elValAmbienceVol.textContent = `${pct}%`;
+      this.applySettings();
+    });
+
+    this.elOptLowGraphics.addEventListener('change', () => {
+      this.profileMgr.updateSettings({ lowGraphics: this.elOptLowGraphics.checked });
+      this.applySettings();
     });
 
     document.getElementById('btn-reset-stats')!.addEventListener('click', () => {
@@ -653,6 +734,31 @@ export class GameEngine {
         this.lockPointer();
       }
     });
+  }
+
+  private syncSettingsUI(): void {
+    const s = this.profileMgr.profile.settings;
+    const sensPct = Math.round(s.sensitivity * 100);
+    const masterPct = Math.round(s.masterVolume * 100);
+    const ambPct = Math.round(s.ambienceVolume * 100);
+    this.elOptSensitivity.value = String(sensPct);
+    this.elValSensitivity.textContent = `${sensPct}%`;
+    this.elOptMasterVol.value = String(masterPct);
+    this.elValMasterVol.textContent = `${masterPct}%`;
+    this.elOptAmbienceVol.value = String(ambPct);
+    this.elValAmbienceVol.textContent = `${ambPct}%`;
+    this.elOptLowGraphics.checked = s.lowGraphics;
+  }
+
+  private applySettings(): void {
+    const s = this.profileMgr.profile.settings;
+    this.audio.setMasterVolume(s.masterVolume);
+    this.audio.setAmbienceVolume(s.ambienceVolume);
+    const maxDpr = s.lowGraphics ? 1.0 : this.isTouchDevice ? 1.35 : 1.75;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
+    if (this.world) {
+      this.world.rainParticles.visible = !s.lowGraphics;
+    }
   }
 
   private renderLobbyUI(): void {
@@ -879,8 +985,9 @@ export class GameEngine {
             const dy = t.clientY - this.lookLastY;
             this.lookLastX = t.clientX;
             this.lookLastY = t.clientY;
-            this.yaw -= dx * 0.0052;
-            this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0042, -1.2, 1.2);
+            const ts = this.profileMgr.profile.settings.sensitivity;
+            this.yaw -= dx * 0.0052 * ts;
+            this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0042 * ts, -1.2, 1.2);
             break;
           }
         }
@@ -926,7 +1033,7 @@ export class GameEngine {
 
     this.elBtnMobileLegs.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.state.phase !== 'playing' || this.isFainting) return;
+      if (this.state.phase !== 'playing' || this.isFainting || this.isJumpscaring) return;
       this.toggleBetweenLegs();
     });
   }
@@ -949,20 +1056,20 @@ export class GameEngine {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
-      if (!this.pointerLocked && !this.isTouchDevice && this.state.phase === 'playing') {
+      if (!this.pointerLocked && !this.isTouchDevice && this.state.phase === 'playing' && !this.isJumpscaring) {
         this.setPhase('paused');
       }
     });
 
     document.addEventListener('mousemove', (e) => {
-      if (this.state.phase !== 'playing' || !this.pointerLocked) return;
-      const sens = 0.0022;
+      if (this.state.phase !== 'playing' || !this.pointerLocked || this.isJumpscaring) return;
+      const sens = 0.0022 * this.profileMgr.profile.settings.sensitivity;
       this.yaw -= e.movementX * sens;
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.25, 1.25);
     });
 
     document.addEventListener('mousedown', (e) => {
-      if (this.state.phase !== 'playing') return;
+      if (this.state.phase !== 'playing' || this.isJumpscaring) return;
       if (!this.pointerLocked || e.target !== this.canvas) return;
       if (e.button === 0) {
         this.useActiveTool();
@@ -985,7 +1092,7 @@ export class GameEngine {
       this.keys.add(e.code);
 
       if (e.code === 'KeyJ' || e.code === 'Tab') {
-        if (this.state.phase === 'playing') {
+        if (this.state.phase === 'playing' && !this.isJumpscaring) {
           e.preventDefault();
           this.openJournal();
         } else if (this.state.phase === 'journal') {
@@ -996,6 +1103,14 @@ export class GameEngine {
       }
 
       if (e.code === 'Escape') {
+        if (!this.elSettings.classList.contains('hidden')) {
+          this.elSettings.classList.add('hidden');
+          return;
+        }
+        if (!this.elBestiary.classList.contains('hidden')) {
+          this.elBestiary.classList.add('hidden');
+          return;
+        }
         if (this.state.phase === 'journal') {
           this.closeJournal();
         } else if (this.state.phase === 'ouija') {
@@ -1187,6 +1302,56 @@ export class GameEngine {
         const w = this.world.wardrobes.find((item) => item.id === this.currentInteractTarget?.id);
         if (w) this.enterWardrobe(w);
       }
+    } else if (this.currentInteractTarget.type === 'buddha_altar') {
+      if (this.buddhaPrayed) {
+        this.showToast('คุณกราบไหว้พระไม้สักไปแล้วในคืนนี้', false);
+        return;
+      }
+      this.buddhaPrayed = true;
+      const highWrath =
+        this.state.ghostId === 'phi_tai_hong' ||
+        this.state.ghostId === 'phi_pop' ||
+        (this.profileMgr.profile.difficulty === 'nightmare' && Math.random() < 0.5);
+      if (highWrath) {
+        this.altarCandlesSnuffed = true;
+        if (this.world.altarUnderLight) this.world.altarUnderLight.intensity = 0;
+        this.audio.play('window_slam', 0.94);
+        this.audio.play('creepy_laugh', 0.85);
+        this.sanity = Math.max(4, this.sanity - 10);
+        this.elDamageFlash.classList.add('flash');
+        setTimeout(() => this.elDamageFlash.classList.remove('flash'), 280);
+        this.showToast(
+          'วูบ!! เทียนหน้าหิ้งพระดับพรึบลงต่อหน้าพร้อมเสียงหัวเราะเย็นเยือก! แรงอาฆาตของผีแรงเกินหิ้งพระจะต้าน (-10% ขวัญ)',
+          true
+        );
+        this.addLog('ไหว้พระในห้องพระแต่เทียนหน้าหิ้งดับพรึบลงเอง! (แรงอาฆาตสูง)');
+      } else {
+        this.sanity = Math.min(100, this.sanity + 22);
+        this.lowSanityWarned = false;
+        this.ghostCtrl.delayHuntCooldown(25);
+        this.audio.playRitualChime();
+        this.showToast(
+          'คุณพนมมือกราบพระไม้สักในห้องพระ... จิตใจสงบลง (+22% ขวัญ • ชะลอผีออกล่า 25 วิ)',
+          false
+        );
+        this.addLog('กราบไหว้พระไม้สักในห้องพระ (+22% ขวัญ • ชะลอ Hunt 25 วิ)');
+      }
+    } else if (
+      this.currentInteractTarget.type === 'pickup_tool' &&
+      this.currentInteractTarget.toolType !== undefined &&
+      this.currentInteractTarget.toolIndex !== undefined
+    ) {
+      const tt = this.currentInteractTarget.toolType;
+      if (this.tools.pickupPlacedTool(tt, this.currentInteractTarget.toolIndex)) {
+        this.audio.play('object_move', 0.55, 1.05);
+        this.updateHotbarUI();
+        const names: Record<'incense' | 'holy_water' | 'yant', string> = {
+          incense: 'กระถางธูป',
+          holy_water: 'ขันน้ำมนต์',
+          yant: 'ผ้ายันต์แดง',
+        };
+        this.showToast(`เก็บ${names[tt]}คืนใส่ย่ามแล้ว — นำไปวางห้องอื่นต่อได้`, false);
+      }
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
     }
@@ -1228,7 +1393,14 @@ export class GameEngine {
     this.showToast('คุณแง้มบานตู้เสื้อผ้าแล้วค่อยๆ ก้าวออกมา', false);
   }
 
+  private updateFloorplanDot(): void {
+    const sx = THREE.MathUtils.clamp((this.playerPos.x + 12) * 10, 12, 228);
+    const sy = THREE.MathUtils.clamp((this.playerPos.z + 14) * 9, 10, 268);
+    this.elMapPlayerDot.setAttribute('transform', `translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`);
+  }
+
   private openJournal(): void {
+    this.updateFloorplanDot();
     this.renderJournalUI();
     this.renderEventLog();
     this.setPhase('journal');
@@ -1365,10 +1537,14 @@ export class GameEngine {
 
   private finishInvestigation(outcome: 'submitted' | 'caught' | 'fainted'): void {
     this.hidingWardrobe = null;
+    this.isJumpscaring = false;
+    this.camera.fov = 70;
+    this.camera.updateProjectionMatrix();
     this.tools.handGroup.visible = true;
     this.tools.leftHandGroup.visible = true;
     this.elWardrobeOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
+    this.elJumpscareOverlay.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elHuntOverlay.classList.remove('active');
 
@@ -1652,8 +1828,20 @@ export class GameEngine {
 
   private setInteractTarget(
     target: {
-      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar' | 'wardrobe';
+      type:
+        | 'door'
+        | 'friend'
+        | 'submit_table'
+        | 'spirit_house'
+        | 'ouija'
+        | 'radio'
+        | 'ghost_jar'
+        | 'wardrobe'
+        | 'buddha_altar'
+        | 'pickup_tool';
       id?: string;
+      toolType?: 'incense' | 'holy_water' | 'yant';
+      toolIndex?: number;
       prompt: string;
       shortLabel: string;
     } | null
@@ -1672,7 +1860,7 @@ export class GameEngine {
   }
 
   private updateInteractRaycast(): void {
-    if (this.isFainting) {
+    if (this.isFainting || this.isJumpscaring) {
       this.setInteractTarget(null);
       return;
     }
@@ -1739,12 +1927,28 @@ export class GameEngine {
       return;
     }
 
-    // Check proximity to Thai Ghost Jar (หม้อแม่นาค) in Shrine Room
+    // Check proximity to Buddha Altar (หิ้งพระไม้สัก) vs Ghost Jar (หม้อแม่นาค) in Shrine Room
+    const distAltar = Math.hypot(
+      this.playerPos.x - this.world.buddhaAltarPos.x,
+      this.playerPos.z - this.world.buddhaAltarPos.z
+    );
     const distJar = Math.hypot(
       this.playerPos.x - this.world.ghostJarPos.x,
       this.playerPos.z - this.world.ghostJarPos.z
     );
-    if (distJar < 2.2) {
+    if (distAltar < 2.15 && distAltar <= distJar) {
+      this.setInteractTarget({
+        type: 'buddha_altar',
+        prompt: this.buddhaPrayed
+          ? 'หิ้งพระไม้สัก (คุณกราบไหว้ไปแล้วในคืนนี้)'
+          : this.isTouchDevice
+            ? 'กราบไหว้พระไม้สัก (+22% ขวัญ • ชะลอ Hunt)'
+            : '[E] กราบไหว้พระไม้สัก (+22% ขวัญ • ชะลอ Hunt 25 วิ)',
+        shortLabel: 'ไหว้พระ',
+      });
+      return;
+    }
+    if (distJar < 2.1) {
       this.setInteractTarget({
         type: 'ghost_jar',
         prompt: this.ghostJarSealed
@@ -1837,7 +2041,144 @@ export class GameEngine {
       }
     }
 
+    // Check nearby placed occult tool (Incense, Holy Water, Active Yant) to pick up & relocate!
+    const nearbyTool = this.tools.findNearbyPlacedTool(this.playerPos);
+    if (nearbyTool) {
+      this.setInteractTarget({
+        type: 'pickup_tool',
+        toolType: nearbyTool.type,
+        toolIndex: nearbyTool.index,
+        prompt: this.isTouchDevice ? nearbyTool.label : `[E] ${nearbyTool.label}`,
+        shortLabel: 'เก็บของ',
+      });
+      return;
+    }
+
     this.setInteractTarget(null);
+  }
+
+  private startJumpscare(): void {
+    if (this.isJumpscaring) return;
+    this.isJumpscaring = true;
+    this.jumpscareTimer = 1.25;
+    this.jumpscareFallPlayed = false;
+    this.hidingWardrobe = null;
+    this.isBetweenLegs = false;
+    this.tools.handGroup.visible = false;
+    this.tools.leftHandGroup.visible = false;
+    this.elWardrobeOverlay.classList.remove('active');
+    this.elMirrorOverlay.classList.remove('active');
+    this.elHuntOverlay.classList.remove('active');
+    this.elJumpscareOverlay.classList.add('active');
+    this.elDamageFlash.classList.add('flash');
+    setTimeout(() => this.elDamageFlash.classList.remove('flash'), 450);
+
+    this.audio.play('jumpscare_scream', 1.0);
+    this.audio.play('pmh_jumpscare', 0.95);
+    this.ghostCtrl.showJumpscarePose(this.camera.position, this.yaw);
+  }
+
+  private updateJumpscare(dt: number, time: number): void {
+    this.jumpscareTimer -= dt;
+    this.ghostCtrl.tickMixer(dt);
+
+    if (this.jumpscareTimer <= 0.35 && !this.jumpscareFallPlayed) {
+      this.jumpscareFallPlayed = true;
+      this.audio.play('body_fall', 0.96);
+      this.audio.play('hit', 0.85);
+    }
+
+    // Dramatic zoom-in & violent camera shake locked right onto the ghost's face!
+    const progress = THREE.MathUtils.clamp((1.25 - this.jumpscareTimer) / 1.25, 0, 1);
+    this.camera.fov = THREE.MathUtils.lerp(70, 44, Math.min(1, progress * 2.2));
+    this.camera.updateProjectionMatrix();
+
+    const shake = 0.085 * (1 - progress * 0.25);
+    this.camera.quaternion.setFromEuler(
+      new THREE.Euler(
+        Math.sin(time * 74) * shake,
+        this.yaw + Math.cos(time * 63) * shake,
+        Math.sin(time * 52) * shake * 1.4,
+        'YXZ'
+      )
+    );
+    this.ghostCtrl.showJumpscarePose(this.camera.position, this.yaw);
+
+    if (this.jumpscareTimer <= 0) {
+      this.isJumpscaring = false;
+      this.camera.fov = 70;
+      this.camera.updateProjectionMatrix();
+      this.elJumpscareOverlay.classList.remove('active');
+      this.finishInvestigation('caught');
+    }
+  }
+
+  private updateWeather(dt: number, time: number): void {
+    if (!this.world) return;
+
+    // 1. Falling outdoor rain drizzle (skipped in Low Graphics mode)
+    if (this.world.rainParticles.visible) {
+      const posAttr = this.world.rainParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 1; i < arr.length; i += 3) {
+        arr[i] -= dt * 13.5;
+        if (arr[i] < 0.2) {
+          arr[i] = 14.5 + Math.random() * 2.0;
+        }
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // 2. Gentle drifting banana-grove fireflies
+    const ffAttr = this.world.fireflyParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const ffArr = ffAttr.array as Float32Array;
+    for (let i = 0; i < ffArr.length; i += 3) {
+      ffArr[i + 1] += Math.sin(time * 1.6 + i * 0.7) * dt * 0.24;
+    }
+    ffAttr.needsUpdate = true;
+    const ffMat = this.world.fireflyParticles.material as THREE.PointsMaterial;
+    ffMat.opacity = 0.58 + Math.sin(time * 2.4) * 0.24;
+
+    // 3. Buddha altar under-light flickering (stays 0 if snuffed out by high-wrath twist!)
+    if (this.world.altarUnderLight) {
+      this.world.altarUnderLight.intensity = this.altarCandlesSnuffed
+        ? 0
+        : this.ghostCtrl.isHunting
+          ? Math.random() > 0.5 ? 1.8 : 0.1
+          : 1.25 + Math.sin(time * 9.5) * 0.16;
+    }
+
+    // 4. Periodic double-flash lightning + delayed thunder rumble!
+    if (this.lightningFlashTimer > 0) {
+      this.lightningFlashTimer = Math.max(0, this.lightningFlashTimer - dt);
+      const t = this.lightningFlashTimer;
+      // Double-strike flicker profile
+      if (t > 0.34) {
+        this.world.lightningLight.intensity = 5.4;
+      } else if (t > 0.24) {
+        this.world.lightningLight.intensity = 0.4;
+      } else if (t > 0.12) {
+        this.world.lightningLight.intensity = 3.8;
+      } else {
+        this.world.lightningLight.intensity = (t / 0.12) * 2.4;
+      }
+    } else {
+      this.world.lightningLight.intensity = 0;
+      this.lightningCooldown -= dt;
+      if (this.lightningCooldown <= 0) {
+        this.lightningCooldown = 22 + Math.random() * 16;
+        this.lightningFlashTimer = 0.44;
+        this.thunderPendingTimer = 0.52;
+      }
+    }
+
+    if (this.thunderPendingTimer > 0) {
+      this.thunderPendingTimer -= dt;
+      if (this.thunderPendingTimer <= 0 && this.state.phase === 'playing') {
+        const vol = this.playerRoom === 'yard' ? 0.92 : 0.56;
+        this.audio.play('thunder_rumble', vol, 0.92 + Math.random() * 0.14);
+      }
+    }
   }
 
   private updateHudCounters(): void {
@@ -1881,6 +2222,7 @@ export class GameEngine {
     const time = this.clock.elapsedTime;
 
     if (this.state.phase === 'title') {
+      this.updateWeather(dt, time);
       // Slow moody cinematic orbit looking at the haunted Thai house & spirit house
       this.camera.position.set(
         Math.sin(time * 0.14) * 5.2,
@@ -1889,6 +2231,14 @@ export class GameEngine {
       );
       this.camera.lookAt(0, 1.8, 1.5);
     } else if (this.state.phase === 'playing') {
+      this.updateWeather(dt, time);
+
+      if (this.isJumpscaring) {
+        this.updateJumpscare(dt, time);
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+
       this.state.elapsedSeconds += dt;
       const isMoving = this.updatePlayer(dt, time);
       this.updateDoors(dt);
@@ -1952,9 +2302,7 @@ export class GameEngine {
               setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
             },
             onPlayerCaught: () => {
-              this.elDamageFlash.classList.add('flash');
-              setTimeout(() => this.elDamageFlash.classList.remove('flash'), 500);
-              this.finishInvestigation('caught');
+              this.startJumpscare();
             },
             onHuntStateChange: (hunting) => {
               this.state.isHunting = hunting;
