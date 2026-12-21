@@ -9,6 +9,8 @@ export interface PlacedIncense {
   smokeParticles: THREE.Mesh[];
   emberMat: THREE.MeshBasicMaterial;
   anomalyTriggered: boolean;
+  notified: boolean;
+  triggerDelay: number;
   timer: number;
 }
 
@@ -20,6 +22,8 @@ export interface PlacedHolyWater {
   waterMat: THREE.MeshStandardMaterial;
   bubbles: THREE.Mesh[];
   anomalyTriggered: boolean;
+  notified: boolean;
+  triggerDelay: number;
   timer: number;
 }
 
@@ -30,6 +34,8 @@ export interface PlacedPowder {
   footprints: THREE.Group;
   riceGrains: THREE.Mesh[];
   anomalyTriggered: boolean;
+  notified: boolean;
+  triggerDelay: number;
   timer: number;
 }
 
@@ -58,6 +64,10 @@ export class OccultToolsManager {
 
   public lanternLit = true;
   public flameAnomalyActive = false;
+  private flameExposureTimer = 0;
+  private flameNextTrigger = 6.5;
+  private flameBurstRemaining = 0;
+  private flameNotified = false;
   public activeTool: ToolId = 'lantern';
 
   public placedIncense: PlacedIncense[] = [];
@@ -253,6 +263,10 @@ export class OccultToolsManager {
     };
     this.lanternLit = true;
     this.flameAnomalyActive = false;
+    this.flameExposureTimer = 0;
+    this.flameNextTrigger = 5.5 + Math.random() * 3.5;
+    this.flameBurstRemaining = 0;
+    this.flameNotified = false;
     while (this.worldContainer.children.length > 0) {
       this.worldContainer.remove(this.worldContainer.children[0]);
     }
@@ -308,6 +322,8 @@ export class OccultToolsManager {
       smokeParticles,
       emberMat,
       anomalyTriggered: false,
+      notified: false,
+      triggerDelay: 8 + Math.random() * 6,
       timer: 0,
     });
     return true;
@@ -358,6 +374,8 @@ export class OccultToolsManager {
       waterMat,
       bubbles,
       anomalyTriggered: false,
+      notified: false,
+      triggerDelay: 10 + Math.random() * 7,
       timer: 0,
     });
     return true;
@@ -417,6 +435,8 @@ export class OccultToolsManager {
       footprints,
       riceGrains,
       anomalyTriggered: false,
+      notified: false,
+      triggerDelay: 9 + Math.random() * 6,
       timer: 0,
     });
     return true;
@@ -468,6 +488,7 @@ export class OccultToolsManager {
     ghost: GhostDefinition,
     hauntedRoom: RoomId,
     playerRoom: RoomId,
+    playerPos: THREE.Vector3,
     ghostPos: THREE.Vector3,
     isHunting: boolean,
     isMoving: boolean,
@@ -479,9 +500,31 @@ export class OccultToolsManager {
     this.handGroup.position.x = 0.32 + Math.cos(time * bobFreq * 0.5) * bobAmp;
     this.handGroup.position.y = -0.28 + Math.sin(time * bobFreq) * bobAmp;
 
-    // Lantern / Candle flame behavior (Evidence: flame_blue)
+    // Lantern / Candle flame behavior (Evidence: flame_blue) — delayed & intermittent!
     const hasFlameBlue = ghost.evidence.includes('flame_blue');
     const inHauntedRoom = playerRoom === hauntedRoom;
+    const ghostDistToPlayer = Math.hypot(playerPos.x - ghostPos.x, playerPos.z - ghostPos.z);
+
+    if (hasFlameBlue && inHauntedRoom && this.lanternLit && !isHunting) {
+      if (this.flameBurstRemaining > 0) {
+        this.flameBurstRemaining -= dt;
+        this.flameAnomalyActive = true;
+      } else {
+        this.flameAnomalyActive = false;
+        const speedBoost = ghostDistToPlayer < 3.5 ? 1.6 : 1.0;
+        this.flameExposureTimer += dt * speedBoost;
+        if (this.flameExposureTimer >= this.flameNextTrigger) {
+          this.flameExposureTimer = 0;
+          this.flameBurstRemaining = 6.5 + Math.random() * 2.5;
+          this.flameNextTrigger = 7.5 + Math.random() * 5.0;
+          this.flameAnomalyActive = true;
+        }
+      }
+    } else {
+      this.flameAnomalyActive = false;
+      this.flameBurstRemaining = Math.max(0, this.flameBurstRemaining - dt * 1.5);
+      this.flameExposureTimer = Math.max(0, this.flameExposureTimer - dt * 0.4);
+    }
 
     if (!this.lanternLit) {
       this.lanternLight.intensity = 0.08;
@@ -491,14 +534,14 @@ export class OccultToolsManager {
       this.lanternLight.intensity = Math.random() > 0.35 ? 2.6 : 0.25;
       this.lanternLight.color.setHex(0xff6b42);
       this.lanternFlameMat.color.setHex(0xff5226);
-    } else if (hasFlameBlue && inHauntedRoom) {
+    } else if (this.flameAnomalyActive) {
       // Eerie cold cyan-green flame anomaly!
       const flicker = 2.1 + Math.sin(time * 18) * 0.65 + Math.cos(time * 7.3) * 0.35;
       this.lanternLight.intensity = flicker;
       this.lanternLight.color.setHex(0x4affc9);
       this.lanternFlameMat.color.setHex(0x52ffcf);
-      if (!this.flameAnomalyActive) {
-        this.flameAnomalyActive = true;
+      if (!this.flameNotified) {
+        this.flameNotified = true;
         onEvidenceNoticed(
           'เปลวตะเกียงเปลี่ยนเป็นสีเขียวเย็นยะเยือกและสั่นรุนแรง!',
           'พบเปลวตะเกียงสีเขียวผิดปกติในห้องผีสิง'
@@ -512,45 +555,61 @@ export class OccultToolsManager {
       this.lanternFlameMat.color.setHex(0xffca6b);
     }
 
-    // Update Placed Incense (Evidence: incense_spiral)
+    // Update Placed Incense (Evidence: incense_spiral) — wait 8-14s before reacting!
     const hasIncense = ghost.evidence.includes('incense_spiral');
     for (const inc of this.placedIncense) {
-      inc.timer += dt;
-      const reacts = hasIncense && inc.roomId === hauntedRoom;
-      if (reacts && !inc.anomalyTriggered && inc.timer > 2.2) {
+      const ghostClose = inc.pos.distanceTo(ghostPos) < 2.6;
+      inc.timer += dt * (ghostClose ? 1.5 : 1.0);
+      const validRoom = hasIncense && inc.roomId === hauntedRoom;
+
+      if (validRoom && !inc.anomalyTriggered && inc.timer >= inc.triggerDelay) {
         inc.anomalyTriggered = true;
+      }
+
+      const active = inc.anomalyTriggered;
+      if (active && !inc.notified && inc.pos.distanceTo(playerPos) < 6.5) {
+        inc.notified = true;
         onEvidenceNoticed(
           'ควันธูปม้วนเป็นเกลียวเปลี่ยนสีเขียว-แดงผิดธรรมชาติ!',
           'พบควันธูปม้วนและไหม้ผิดปกติ'
         );
       }
-      inc.emberMat.color.setHex(reacts ? (Math.sin(time * 12) > 0 ? 0xff1e1e : 0x4effa1) : 0xff6229);
+
+      inc.emberMat.color.setHex(active ? (Math.sin(time * 12) > 0 ? 0xff1e1e : 0x4effa1) : 0xff6229);
 
       inc.smokeParticles.forEach((p, idx) => {
-        const phase = (time * (reacts ? 1.55 : 0.55) + idx * 0.28) % 2.4;
-        const h = phase * (reacts ? 0.95 : 0.55);
-        const radius = reacts ? 0.16 * Math.sin(phase * 2.5) : 0.03 * phase;
-        const angle = phase * (reacts ? 6.5 : 1.2) + idx;
+        const phase = (time * (active ? 1.55 : 0.55) + idx * 0.28) % 2.4;
+        const h = phase * (active ? 0.95 : 0.55);
+        const radius = active ? 0.16 * Math.sin(phase * 2.5) : 0.03 * phase;
+        const angle = phase * (active ? 6.5 : 1.2) + idx;
         p.position.set(Math.cos(angle) * radius, 0.42 + h, Math.sin(angle) * radius);
         const mat = p.material as THREE.MeshBasicMaterial;
-        mat.color.setHex(reacts ? (idx % 2 === 0 ? 0x45ffa8 : 0xd93829) : 0xb8b8b8);
+        mat.color.setHex(active ? (idx % 2 === 0 ? 0x45ffa8 : 0xd93829) : 0xb8b8b8);
         mat.opacity = Math.max(0, 0.48 * (1 - phase / 2.4));
       });
     }
 
-    // Update Placed Holy Water Bowls (Evidence: holy_water_boil)
+    // Update Placed Holy Water Bowls (Evidence: holy_water_boil) — wait 10-17s!
     const hasHolyWater = ghost.evidence.includes('holy_water_boil');
     for (const hw of this.placedHolyWater) {
-      hw.timer += dt;
-      const reacts = hasHolyWater && hw.roomId === hauntedRoom;
-      if (reacts && !hw.anomalyTriggered && hw.timer > 2.5) {
+      const ghostClose = hw.pos.distanceTo(ghostPos) < 2.5;
+      hw.timer += dt * (ghostClose ? 1.65 : 1.0);
+      const validRoom = hasHolyWater && hw.roomId === hauntedRoom;
+
+      if (validRoom && !hw.anomalyTriggered && hw.timer >= hw.triggerDelay) {
         hw.anomalyTriggered = true;
+      }
+
+      const active = hw.anomalyTriggered;
+      if (active && !hw.notified && hw.pos.distanceTo(playerPos) < 6.5) {
+        hw.notified = true;
         onEvidenceNoticed(
           'ขันน้ำมนต์เริ่มเดือดปุดๆ และเปลี่ยนเป็นสีดำคล้ำ!',
           'พบขันน้ำมนต์เดือดและเปลี่ยนสีดำ'
         );
       }
-      if (reacts) {
+
+      if (active) {
         hw.waterMat.color.setHex(0x1f0b0b);
         hw.waterMat.emissive.setHex(0x470e0a);
         hw.bubbles.forEach((b, idx) => {
@@ -562,13 +621,15 @@ export class OccultToolsManager {
       }
     }
 
-    // Update Placed Powder & Rice (Evidence: powder_prints)
+    // Update Placed Powder & Rice (Evidence: powder_prints) — wait for ghost to pass near or 9-15s!
     const hasPowder = ghost.evidence.includes('powder_prints');
     for (const pw of this.placedPowder) {
       pw.timer += dt;
       const distToGhost = pw.pos.distanceTo(ghostPos);
-      const reacts = hasPowder && (pw.roomId === hauntedRoom || distToGhost < 3.2);
-      if (reacts && !pw.anomalyTriggered && pw.timer > 3.0) {
+      const ghostStepped = hasPowder && distToGhost < 2.2 && pw.timer >= 3.5;
+      const roomDelayed = hasPowder && pw.roomId === hauntedRoom && pw.timer >= pw.triggerDelay;
+
+      if (!pw.anomalyTriggered && (ghostStepped || roomDelayed)) {
         pw.anomalyTriggered = true;
         pw.footprints.visible = true;
         // Scatter blessed rice outward!
@@ -576,6 +637,10 @@ export class OccultToolsManager {
           g.position.x *= 1.85;
           g.position.z *= 1.85;
         });
+      }
+
+      if (pw.anomalyTriggered && !pw.notified && pw.pos.distanceTo(playerPos) < 6.5) {
+        pw.notified = true;
         onEvidenceNoticed(
           'ข้าวสารเสกกระเด็นกระจาย! ปรากฏรอยเท้าประหลาดบนผงแป้ง!',
           'พบรอยเท้าผีบนแป้งและข้าวสารเสกกระเด็น'

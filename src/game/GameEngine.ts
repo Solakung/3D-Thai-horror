@@ -1121,6 +1121,7 @@ export class GameEngine {
         this.ghostCtrl.ghost,
         this.ghostCtrl.hauntedRoom.id,
         this.playerRoom,
+        this.playerPos,
         this.ghostCtrl.root.position,
         this.ghostCtrl.isHunting,
         isMoving,

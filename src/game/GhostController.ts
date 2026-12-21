@@ -28,6 +28,8 @@ export class GhostController {
   private huntCooldown = 20;
   private manifestTimer = 0;
   private rockingEnergy = 0;
+  private mirrorFocusTimer = 0;
+  private mirrorRevealThreshold = 3.2;
   private mirrorNoticed = false;
   private poltergeistNoticed = false;
   private heartbeatCooldown = 0;
@@ -63,11 +65,13 @@ export class GhostController {
 
     this.isHunting = false;
     this.isManifested = false;
-    this.eventTimer = 5.5;
+    this.eventTimer = 4.5;
     this.huntTimer = 0;
-    this.huntCooldown = 28;
+    this.huntCooldown = 26;
     this.manifestTimer = 0;
     this.rockingEnergy = 0;
+    this.mirrorFocusTimer = 0;
+    this.mirrorRevealThreshold = 2.6 + Math.random() * 1.9;
     this.mirrorNoticed = false;
     this.poltergeistNoticed = false;
 
@@ -178,14 +182,23 @@ export class GhostController {
     const hasMirrorVision = this.ghost.evidence.includes('mirror_vision');
     const hasPoltergeist = this.ghost.evidence.includes('poltergeist');
 
-    // Animate Mirror-Only Spirit Orbs / Phantom in haunted room
+    // Mirror-Only Spirit Orbs / Phantom require focusing 2.6-4.5s in the haunted room!
     const playerInHaunted = playerRoom === this.hauntedRoom.id;
     const distToHaunted = Math.hypot(
       playerPos.x - this.hauntedRoom.centerX,
       playerPos.z - this.hauntedRoom.centerZ
     );
 
-    this.spiritOrbsGroup.visible = isUsingMirror && hasMirrorVision && distToHaunted < 11;
+    if (isUsingMirror && hasMirrorVision && distToHaunted < 9.5) {
+      this.mirrorFocusTimer += dt;
+    } else {
+      this.mirrorFocusTimer = Math.max(0, this.mirrorFocusTimer - dt * 1.4);
+    }
+
+    const mirrorRevealed = this.mirrorFocusTimer >= this.mirrorRevealThreshold;
+    const pulseVisible = Math.sin(time * 2.1) > -0.35;
+    this.spiritOrbsGroup.visible = isUsingMirror && hasMirrorVision && mirrorRevealed;
+
     if (this.spiritOrbsGroup.visible) {
       this.spiritOrbs.forEach((orb, idx) => {
         const ang = time * 1.4 + idx * ((Math.PI * 2) / this.spiritOrbs.length);
@@ -197,17 +210,17 @@ export class GhostController {
       });
       if (!this.mirrorNoticed && playerInHaunted) {
         this.mirrorNoticed = true;
-        audio.play('presence', 0.7);
+        audio.play('presence', 0.75);
         callbacks.onToast(
-          'ผ่านกระจกโบราณ... คุณเห็นดวงไฟและเงาวิญญาณลอยวนอยู่ในห้องนี้!',
+          'ผ่านกระจกโบราณ... ดวงไฟและเงาวิญญาณค่อยๆ ลอยเผยตัวขึ้นในห้องนี้!',
           true
         );
         callbacks.onLog(`พบเงาอาถรรพ์ผ่านกระจกโบราณใน${this.hauntedRoom.name}`);
       }
     }
 
-    // Show ghostly silhouette through mirror even outside hunt!
-    if (isUsingMirror && hasMirrorVision && !this.isHunting && playerInHaunted) {
+    // Show ghostly silhouette flickering through mirror after focus delay
+    if (isUsingMirror && hasMirrorVision && mirrorRevealed && pulseVisible && !this.isHunting && playerInHaunted) {
       this.root.visible = true;
       this.ghostLight.intensity = 1.6;
     } else if (!this.isHunting && !this.isManifested) {
@@ -355,10 +368,10 @@ export class GhostController {
       return;
     }
 
-    // Paranormal Activity Timer
+    // Paranormal Activity Timer (gives ghost active chances to haunt while player waits!)
     this.eventTimer -= dt * this.ghost.activityRate;
     if (this.eventTimer <= 0) {
-      this.eventTimer = 5.5 + Math.random() * 6.5;
+      this.eventTimer = 4.5 + Math.random() * 5.0;
       this.triggerParanormalEvent(
         playerPos,
         playerRoom,
