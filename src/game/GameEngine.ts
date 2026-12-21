@@ -56,6 +56,7 @@ export class GameEngine {
   private disrespectedShrine = false;
   private ouijaUses = 0;
   private ouijaBroken = false;
+  private ghostJarSealed = false;
 
   // Mobile / Touch Input
   private isTouchDevice = false;
@@ -72,7 +73,7 @@ export class GameEngine {
   private raycaster = new THREE.Raycaster();
   private screenCenter = new THREE.Vector2(0, 0);
   private currentInteractTarget: {
-    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio';
+    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar';
     id?: string;
     prompt: string;
     shortLabel: string;
@@ -248,6 +249,7 @@ export class GameEngine {
     this.disrespectedShrine = false;
     this.ouijaUses = 0;
     this.ouijaBroken = false;
+    this.ghostJarSealed = false;
     this.isSprinting = false;
     this.elBtnMobileMirror.classList.remove('active');
     this.elBtnMobileLegs.classList.remove('active');
@@ -258,6 +260,9 @@ export class GameEngine {
     // Reset props & doors for a fresh night
     this.world.ouijaCup.visible = true;
     this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.045, this.world.ouijaPos.z);
+    this.world.ghostJarLight.color.setHex(0xd93a26);
+    this.world.ghostJarLight.intensity = 1.1;
+    if (this.world.ghostJar) this.world.ghostJar.rotation.z = 0;
     this.world.radioOn = false;
     this.world.radioLight.intensity = 0;
     this.world.creepyDoll.rotation.y = 0;
@@ -840,6 +845,22 @@ export class GameEngine {
       }
       this.elOuijaAnswer.textContent = 'ถ้วยแก้วสั่นไหวเบาๆ รอรับคำถาม...';
       this.setPhase('ouija');
+    } else if (this.currentInteractTarget.type === 'ghost_jar') {
+      if (this.ghostJarSealed) {
+        this.showToast('ผ้ายันต์บนหม้อแม่นาคสะกดพลังอาถรรพ์ไปหมดแล้ว (ใช้ได้ 1 ครั้งต่อคืน)', false);
+        return;
+      }
+      this.ghostJarSealed = true;
+      this.ghostCtrl.sealInGhostJar(this.world, this.audio);
+      this.elHuntOverlay.classList.remove('active');
+      this.sanity = Math.min(100, this.sanity + 15);
+      this.world.ghostJarLight.color.setHex(0xf2c96b);
+      this.world.ghostJarLight.intensity = 1.6;
+      this.showToast(
+        'คุณบริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค! พลังอาถรรพ์ถูกกดให้นิ่ง 45 วินาที (+15% ขวัญ)',
+        false
+      );
+      this.addLog('บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (ผีสงบ 45 วิ)');
     } else if (this.currentInteractTarget.type === 'radio') {
       this.world.radioOn = !this.world.radioOn;
       this.audio.playRitualChime();
@@ -1249,7 +1270,7 @@ export class GameEngine {
 
   private setInteractTarget(
     target: {
-      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio';
+      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar';
       id?: string;
       prompt: string;
       shortLabel: string;
@@ -1319,6 +1340,24 @@ export class GameEngine {
               : `[E] ไหว้ศาลพระภูมิ (เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง)`
             : 'ศาลพระภูมิ (ธูปเทียนหน้าศาลมอดลงแล้ว)',
         shortLabel: 'ไหว้ศาล',
+      });
+      return;
+    }
+
+    // Check proximity to Thai Ghost Jar (หม้อแม่นาค) in Shrine Room
+    const distJar = Math.hypot(
+      this.playerPos.x - this.world.ghostJarPos.x,
+      this.playerPos.z - this.world.ghostJarPos.z
+    );
+    if (distJar < 2.2) {
+      this.setInteractTarget({
+        type: 'ghost_jar',
+        prompt: this.ghostJarSealed
+          ? 'หม้อแม่นาค (สะกดวิญญาณไปแล้วในคืนนี้)'
+          : this.isTouchDevice
+            ? 'บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (หยุด Hunt / ผีสงบ 45 วิ)'
+            : '[E] บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (หยุด Hunt / ผีสงบ 45 วิ)',
+        shortLabel: 'สะกดหม้อ',
       });
       return;
     }
@@ -1446,6 +1485,17 @@ export class GameEngine {
       const isMoving = this.updatePlayer(dt, time);
       this.updateDoors(dt);
       this.updateInteractRaycast();
+
+      // Eerie rattling on Thai Ghost Jar (หม้อแม่นาค) when ghost is angry or nearby
+      if (this.world.ghostJar) {
+        const rattle =
+          !this.ghostJarSealed &&
+          (this.ghostCtrl.isHunting || this.ghostCtrl.huntWarningActive || this.playerRoom === 'shrine');
+        this.world.ghostJar.rotation.z = rattle ? Math.sin(time * 24) * 0.065 : 0;
+        this.world.ghostJarLight.intensity = this.ghostJarSealed
+          ? 1.4
+          : 0.9 + Math.sin(time * 6) * 0.35;
+      }
 
       if (!this.isFainting) {
         const isUsingMirror = this.state.players.local.isUsingMirror;

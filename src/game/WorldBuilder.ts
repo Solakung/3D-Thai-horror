@@ -11,6 +11,9 @@ export interface WorldHandles {
   spiritHousePos: THREE.Vector3;
   ouijaPos: THREE.Vector3;
   ouijaCup: THREE.Mesh;
+  ghostJar: THREE.Object3D | null;
+  ghostJarPos: THREE.Vector3;
+  ghostJarLight: THREE.PointLight;
   creepyDoll: THREE.Group;
   radioGroup: THREE.Group;
   radioLight: THREE.PointLight;
@@ -380,6 +383,7 @@ export class WorldBuilder {
       deliaModel,
       theoModel,
       noraModel,
+      ghostJarModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -393,6 +397,7 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/friend_delia.glb', 1.65),
       this.loadNormalized('assets/models/friend_theo.glb', 1.72),
       this.loadNormalized('assets/models/friend_nora.glb', 1.62),
+      this.loadNormalized('assets/models/ghost_jar.glb', 0.68),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -602,9 +607,22 @@ export class WorldBuilder {
       friends.push({ id, name, role, group, lines, lineIndex: 0 });
     }
 
-    // 6. Thai Folklore Props: Phi Thuai Kaeo Board, Creepy Thai Dancer Doll, Old Transistor Radio
+    // 6. Thai Folklore Props: Phi Thuai Kaeo Board, Thai Ghost Jar (หม้อแม่นาค), Creepy Doll, Old Radio
     const ouijaPos = new THREE.Vector3(-0.22, 0.94, -0.2);
     const ouijaCup = this.addPhiThuaiKaeoBoard(scene, ouijaPos);
+    const ghostJarPos = new THREE.Vector3(-4.6, 0.08, -7.2);
+    const ghostJarLight = new THREE.PointLight(0xd93a26, 1.1, 4.2);
+    ghostJarLight.position.set(ghostJarPos.x, 0.72, ghostJarPos.z);
+    scene.add(ghostJarLight);
+    if (ghostJarModel) {
+      ghostJarModel.position.copy(ghostJarPos);
+      ghostJarModel.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'ghost_jar' };
+        }
+      });
+      scene.add(ghostJarModel);
+    }
     const creepyDoll = this.addCreepyThaiDoll(scene, -3.2, 0.08, -2.4);
     const { group: radioGroup, light: radioLight } = this.addVintageRadio(scene, 0.52, 0.94, -0.35);
 
@@ -617,6 +635,9 @@ export class WorldBuilder {
       spiritHousePos,
       ouijaPos,
       ouijaCup,
+      ghostJar: ghostJarModel,
+      ghostJarPos,
+      ghostJarLight,
       creepyDoll,
       radioGroup,
       radioLight,

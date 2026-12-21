@@ -223,6 +223,23 @@ export class GhostController {
     audio.play('energy_pulse', 0.8);
   }
 
+  public sealInGhostJar(world: WorldHandles, audio: AudioManager): void {
+    this.isHunting = false;
+    this.huntWarningActive = false;
+    this.huntWarningTimer = 0;
+    this.playerDetectedDuringHunt = false;
+    this.huntTimer = 0;
+    this.huntCooldown = 45;
+    this.eventTimer = Math.max(this.eventTimer, 10);
+    this.root.visible = false;
+    this.root.rotation.z = 0;
+    this.setAnimState('idle');
+    this.setFrontDoorLocked(world, false);
+    this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+    audio.play('energy_pulse', 0.9);
+    audio.play('scream', 0.75, 0.85);
+  }
+
   public triggerCursedHunt(
     audio: AudioManager,
     callbacks: { onToast: (msg: string, spooky?: boolean) => void; onLog: (entry: string) => void }

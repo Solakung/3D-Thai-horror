@@ -27,3 +27,7 @@ npm run dev
 npm run build
 ```
 โปรเจกต์มีไฟล์ `.github/workflows/deploy.yml` พร้อมใช้งาน สามารถเปิดใช้งาน GitHub Pages (เลือก Source เป็น **GitHub Actions**) ใน Settings ของ Repository เพื่อให้เผยแพร่อัตโนมัติทุกครั้งที่ push ไปที่ branch `main`
+
+## เครดิตโมเดล 3D (Credits)
+- This work is based on **"Thai ghost jar หม้อแม่นาค"** (https://sketchfab.com/3d-models/thai-ghost-jar-65f50a38e11f4122b688da7bbf938746) by **N0M4DXII** (https://sketchfab.com/n0madxii) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
+
