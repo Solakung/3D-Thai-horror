@@ -17,7 +17,7 @@ import type {
   RoomId,
   ToolId,
 } from './types';
-import { WorldBuilder, type WorldHandles } from './WorldBuilder';
+import { WorldBuilder, type WardrobeHidingSpot, type WorldHandles } from './WorldBuilder';
 
 export class GameEngine {
   private canvas: HTMLCanvasElement;
@@ -58,6 +58,7 @@ export class GameEngine {
   private ouijaBroken = false;
   private ouijaBusy = false;
   private ghostJarSealed = false;
+  private hidingWardrobe: WardrobeHidingSpot | null = null;
 
   // Mobile / Touch Input
   private isTouchDevice = false;
@@ -74,7 +75,7 @@ export class GameEngine {
   private raycaster = new THREE.Raycaster();
   private screenCenter = new THREE.Vector2(0, 0);
   private currentInteractTarget: {
-    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar';
+    type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar' | 'wardrobe';
     id?: string;
     prompt: string;
     shortLabel: string;
@@ -110,6 +111,7 @@ export class GameEngine {
   private elPanicOverlay = document.getElementById('panic-overlay')!;
   private elDamageFlash = document.getElementById('damage-flash')!;
   private elFaintOverlay = document.getElementById('faint-overlay')!;
+  private elWardrobeOverlay = document.getElementById('wardrobe-overlay')!;
   private elEvidenceList = document.getElementById('evidence-checklist')!;
   private elGhostCards = document.getElementById('ghost-cards-list')!;
   private elEventLog = document.getElementById('event-log-list')!;
@@ -256,11 +258,15 @@ export class GameEngine {
     this.ouijaBroken = false;
     this.ouijaBusy = false;
     this.ghostJarSealed = false;
+    this.hidingWardrobe = null;
     this.isSprinting = false;
+    this.tools.handGroup.visible = true;
+    this.tools.leftHandGroup.visible = true;
     this.elBtnMobileMirror.classList.remove('active');
     this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
+    this.elWardrobeOverlay.classList.remove('active');
     this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
     this.elOuijaTrembleWarn.classList.add('hidden');
     this.elOuijaCup.style.left = '50%';
@@ -1004,9 +1010,52 @@ export class GameEngine {
         this.world.radioOn ? 'เปิดวิทยุทรานซิสเตอร์เก่า...' : 'ปิดวิทยุทรานซิสเตอร์เก่าแล้ว',
         false
       );
+    } else if (this.currentInteractTarget.type === 'wardrobe') {
+      if (this.hidingWardrobe) {
+        this.exitWardrobe();
+      } else {
+        const w = this.world.wardrobes.find((item) => item.id === this.currentInteractTarget?.id);
+        if (w) this.enterWardrobe(w);
+      }
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
     }
+  }
+
+  private enterWardrobe(wardrobe: WardrobeHidingSpot): void {
+    this.hidingWardrobe = wardrobe;
+    this.isBetweenLegs = false;
+    this.elBtnMobileLegs.classList.remove('active');
+    this.playerPos.copy(wardrobe.hidePos);
+    this.yaw = wardrobe.hideYaw;
+    this.pitch = 0;
+    this.tools.handGroup.visible = false;
+    this.tools.leftHandGroup.visible = false;
+    this.elWardrobeOverlay.classList.add('active');
+    this.audio.play('lone_door', 0.78);
+
+    if (this.tools.lanternLit) {
+      this.tools.lanternLit = false;
+      this.showToast(
+        'คุณแอบเข้าไปซ่อนในตู้เสื้อผ้าโบราณแล้ว (ดับตะเกียงอัตโนมัติ) — กลั้นหายใจไว้ อย่าเปิดไฟ!',
+        false
+      );
+    } else {
+      this.showToast('คุณแอบเข้าไปซ่อนในตู้เสื้อผ้าโบราณแล้ว — กลั้นหายใจไว้!', false);
+    }
+    this.addLog(`เข้าไปหลบใน${wardrobe.label}`);
+  }
+
+  private exitWardrobe(): void {
+    if (!this.hidingWardrobe) return;
+    const exitPos = this.hidingWardrobe.exitPos;
+    this.hidingWardrobe = null;
+    this.playerPos.copy(exitPos);
+    this.tools.handGroup.visible = true;
+    this.tools.leftHandGroup.visible = true;
+    this.elWardrobeOverlay.classList.remove('active');
+    this.audio.play('lone_door', 0.72);
+    this.showToast('คุณแง้มบานตู้เสื้อผ้าแล้วค่อยๆ ก้าวออกมา', false);
   }
 
   private openJournal(): void {
@@ -1145,6 +1194,10 @@ export class GameEngine {
   }
 
   private finishInvestigation(outcome: 'submitted' | 'caught' | 'fainted'): void {
+    this.hidingWardrobe = null;
+    this.tools.handGroup.visible = true;
+    this.tools.leftHandGroup.visible = true;
+    this.elWardrobeOverlay.classList.remove('active');
     this.elFaintOverlay.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
     this.elHuntOverlay.classList.remove('active');
@@ -1247,11 +1300,13 @@ export class GameEngine {
       moveR += this.joyX;
     }
 
-    const isMoving = Math.abs(moveF) > 0.05 || Math.abs(moveR) > 0.05;
+    const isMoving =
+      !this.hidingWardrobe && (Math.abs(moveF) > 0.05 || Math.abs(moveR) > 0.05);
     const isUsingMirror =
-      this.mirrorHeldRight ||
-      this.mobileMirrorActive ||
-      (this.tools.activeTool === 'mirror' && this.mirrorToggleTool);
+      !this.hidingWardrobe &&
+      (this.mirrorHeldRight ||
+        this.mobileMirrorActive ||
+        (this.tools.activeTool === 'mirror' && this.mirrorToggleTool));
 
     const sprinting =
       isMoving &&
@@ -1259,7 +1314,15 @@ export class GameEngine {
       !isUsingMirror;
     this.isSprinting = sprinting;
 
-    if (isMoving) {
+    if (this.hidingWardrobe) {
+      this.playerPos.copy(this.hidingWardrobe.hidePos);
+      // Allow subtle peeking left/right/up/down through the wooden wardrobe slats
+      const baseYaw = this.hidingWardrobe.hideYaw;
+      let diff = ((this.yaw - baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      diff = THREE.MathUtils.clamp(diff, -0.42, 0.42);
+      this.yaw = baseYaw + diff;
+      this.pitch = THREE.MathUtils.clamp(this.pitch, -0.26, 0.26);
+    } else if (isMoving) {
       const moveScale = joyMag > 0.12 && this.keys.size === 0 ? Math.min(1, joyMag) : 1;
       const speed = (isUsingMirror ? 1.85 : sprinting ? 4.4 : 2.95) * moveScale;
       const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -1407,7 +1470,7 @@ export class GameEngine {
 
   private setInteractTarget(
     target: {
-      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar';
+      type: 'door' | 'friend' | 'submit_table' | 'spirit_house' | 'ouija' | 'radio' | 'ghost_jar' | 'wardrobe';
       id?: string;
       prompt: string;
       shortLabel: string;
@@ -1432,12 +1495,25 @@ export class GameEngine {
       return;
     }
 
+    if (this.hidingWardrobe) {
+      this.setInteractTarget({
+        type: 'wardrobe',
+        id: this.hidingWardrobe.id,
+        prompt: this.isTouchDevice
+          ? 'แตะปุ่ม "ออกจากตู้" เพื่อแง้มประตูตู้เสื้อผ้าออก'
+          : '[E] ออกจากตู้เสื้อผ้าโบราณ',
+        shortLabel: 'ออกจากตู้',
+      });
+      return;
+    }
+
     this.raycaster.setFromCamera(this.screenCenter, this.camera);
     this.raycaster.far = 3.2;
 
     const interactables: THREE.Object3D[] = [
       ...this.world.doors.map((d) => d.mesh),
       ...this.world.friends.map((f) => f.group),
+      ...this.world.wardrobes.map((w) => w.mesh),
       this.world.radioGroup,
       this.world.ouijaCup,
     ];
@@ -1556,6 +1632,19 @@ export class GameEngine {
           shortLabel: this.world.radioOn ? 'ปิดวิทยุ' : 'เปิดวิทยุ',
         });
         return;
+      } else if (ud.interactType === 'wardrobe') {
+        const w = this.world.wardrobes.find((item) => item.id === ud.wardrobeId);
+        if (w) {
+          this.setInteractTarget({
+            type: 'wardrobe',
+            id: w.id,
+            prompt: this.isTouchDevice
+              ? `เข้าไปหลบใน${w.label}`
+              : `[E] เข้าไปหลบใน${w.label}`,
+            shortLabel: 'หลบในตู้',
+          });
+          return;
+        }
       } else if (ud.interactType === 'ouija') {
         this.setInteractTarget({
           type: 'ouija',
@@ -1665,6 +1754,7 @@ export class GameEngine {
           this.isSprinting,
           isUsingMirror,
           this.isBetweenLegs,
+          this.hidingWardrobe !== null,
           activityMult,
           this.world,
           this.tools,

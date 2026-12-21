@@ -1,11 +1,22 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { ColliderBox, DoorObject, NpcFriend } from './types';
+import type { ColliderBox, DoorObject, NpcFriend, RoomId } from './types';
+
+export interface WardrobeHidingSpot {
+  id: string;
+  label: string;
+  roomId: RoomId;
+  mesh: THREE.Object3D;
+  hidePos: THREE.Vector3;
+  exitPos: THREE.Vector3;
+  hideYaw: number;
+}
 
 export interface WorldHandles {
   colliders: ColliderBox[];
   doors: DoorObject[];
   friends: NpcFriend[];
+  wardrobes: WardrobeHidingSpot[];
   rockingChair: THREE.Object3D | null;
   submitTablePos: THREE.Vector3;
   spiritHousePos: THREE.Vector3;
@@ -33,6 +44,7 @@ export class WorldBuilder {
     const colliders: ColliderBox[] = [];
     const doors: DoorObject[] = [];
     const friends: NpcFriend[] = [];
+    const wardrobes: WardrobeHidingSpot[] = [];
     const houseLights: THREE.PointLight[] = [];
     const poltergeistProps: THREE.Object3D[] = [];
 
@@ -387,6 +399,9 @@ export class WorldBuilder {
       glassModel,
       buddhaWoodModel,
       incenseBowlModel,
+      thaiDollModel,
+      vintageRadioModel,
+      wardrobeModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -404,6 +419,9 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/glass.glb', 0.13),
       this.loadNormalized('assets/models/buddha_wood.glb', 0.84),
       this.loadNormalized('assets/models/incense_bowl.glb', 0.15),
+      this.loadNormalized('assets/models/thai_doll.glb', 0.56),
+      this.loadNormalized('assets/models/vintage_radio.glb', 0.24),
+      this.loadNormalized('assets/models/wardrobe.glb', 2.25),
     ]);
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
@@ -690,13 +708,99 @@ export class WorldBuilder {
       });
       scene.add(ghostJarModel);
     }
-    const creepyDoll = this.addCreepyThaiDoll(scene, -3.2, 0.08, -2.4);
-    const { group: radioGroup, light: radioLight } = this.addVintageRadio(scene, 0.52, 0.94, -0.35);
+    const creepyDoll = this.addCreepyThaiDoll(scene, -3.2, 0.08, -2.4, thaiDollModel);
+    const { group: radioGroup, light: radioLight } = this.addVintageRadio(
+      scene,
+      0.52,
+      0.94,
+      -0.35,
+      vintageRadioModel
+    );
+
+    // 7. Antique Wooden Wardrobes (ตู้เสื้อผ้าไม้โบราณสำหรับเข้าไปหลบตอนผีออกล่า!)
+    const wardrobeSpecs: {
+      id: string;
+      label: string;
+      roomId: RoomId;
+      x: number;
+      z: number;
+      rotY: number;
+      hidePos: THREE.Vector3;
+      exitPos: THREE.Vector3;
+      hideYaw: number;
+      halfX: number;
+      halfZ: number;
+    }[] = [
+      {
+        id: 'wardrobe_bedroom',
+        label: 'ตู้เสื้อผ้าโบราณ (ห้องนอนยาย)',
+        roomId: 'bedroom',
+        x: 0.45,
+        z: -6.4,
+        rotY: -Math.PI / 2, // Front faces East (+X) into bedroom
+        hidePos: new THREE.Vector3(0.56, 1.55, -6.4),
+        exitPos: new THREE.Vector3(1.52, 1.65, -6.4),
+        hideYaw: -Math.PI / 2,
+        halfX: 0.48,
+        halfZ: 0.66,
+      },
+      {
+        id: 'wardrobe_storage',
+        label: 'ตู้เสื้อผ้าโบราณ (ห้องเก็บของ)',
+        roomId: 'storage',
+        x: 5.6,
+        z: 2.74,
+        rotY: 0, // Front faces North (-Z) into storage room
+        hidePos: new THREE.Vector3(5.6, 1.55, 2.62),
+        exitPos: new THREE.Vector3(5.6, 1.65, 1.66),
+        hideYaw: 0,
+        halfX: 0.66,
+        halfZ: 0.48,
+      },
+    ];
+
+    for (const ws of wardrobeSpecs) {
+      let mesh: THREE.Object3D;
+      if (wardrobeModel) {
+        mesh = wardrobeModel.clone();
+        mesh.position.set(ws.x, 0.08, ws.z);
+        mesh.rotation.y = ws.rotY;
+      } else {
+        mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(1.2, 2.2, 0.85),
+          new THREE.MeshStandardMaterial({ color: 0x3a2315, roughness: 0.85 })
+        );
+        mesh.position.set(ws.x, 1.18, ws.z);
+        mesh.rotation.y = ws.rotY;
+      }
+      mesh.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'wardrobe', wardrobeId: ws.id };
+        }
+      });
+      scene.add(mesh);
+      colliders.push({
+        minX: ws.x - ws.halfX,
+        maxX: ws.x + ws.halfX,
+        minZ: ws.z - ws.halfZ,
+        maxZ: ws.z + ws.halfZ,
+      });
+      wardrobes.push({
+        id: ws.id,
+        label: ws.label,
+        roomId: ws.roomId,
+        mesh,
+        hidePos: ws.hidePos,
+        exitPos: ws.exitPos,
+        hideYaw: ws.hideYaw,
+      });
+    }
 
     return {
       colliders,
       doors,
       friends,
+      wardrobes,
       rockingChair,
       submitTablePos,
       spiritHousePos,
@@ -766,7 +870,13 @@ export class WorldBuilder {
     return cup;
   }
 
-  private addCreepyThaiDoll(scene: THREE.Scene, x: number, y: number, z: number): THREE.Group {
+  private addCreepyThaiDoll(
+    scene: THREE.Scene,
+    x: number,
+    y: number,
+    z: number,
+    dollModel: THREE.Group | null
+  ): THREE.Group {
     // Pedestal stand
     const stand = new THREE.Mesh(
       new THREE.BoxGeometry(0.45, 0.85, 0.45),
@@ -777,37 +887,42 @@ export class WorldBuilder {
 
     // Thai Dancer Doll (ตุ๊กตานางรำอาถรรพ์ — turns toward player when they look away!)
     const doll = new THREE.Group();
-    doll.position.set(x, y + 0.86, z);
+    doll.position.set(x, y + 0.85, z);
 
-    const dress = new THREE.Mesh(
-      new THREE.ConeGeometry(0.15, 0.42, 10),
-      new THREE.MeshStandardMaterial({ color: 0x9c2017, roughness: 0.78 })
-    );
-    dress.position.y = 0.21;
-    const sabai = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.22, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0xd4a442, metalness: 0.55, roughness: 0.4 })
-    );
-    sabai.position.y = 0.38;
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0xe6dac8, roughness: 0.7 })
-    );
-    head.position.y = 0.54;
-    // Creepy dark painted eyes facing +Z
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x100807 });
-    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
-    eyeL.position.set(-0.028, 0.55, 0.075);
-    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
-    eyeR.position.set(0.028, 0.55, 0.075);
-    // Golden Chada (ชฎานางรำ)
-    const chada = new THREE.Mesh(
-      new THREE.ConeGeometry(0.068, 0.24, 8),
-      new THREE.MeshStandardMaterial({ color: 0xd9ad3c, metalness: 0.75, roughness: 0.28 })
-    );
-    chada.position.y = 0.71;
+    if (dollModel) {
+      const m = dollModel.clone();
+      // Sink 1.4 cm into pedestal to hide thin scan base margin cleanly
+      m.position.y = -0.014;
+      doll.add(m);
+    } else {
+      const dress = new THREE.Mesh(
+        new THREE.ConeGeometry(0.15, 0.42, 10),
+        new THREE.MeshStandardMaterial({ color: 0x9c2017, roughness: 0.78 })
+      );
+      dress.position.y = 0.21;
+      const sabai = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.22, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0xd4a442, metalness: 0.55, roughness: 0.4 })
+      );
+      sabai.position.y = 0.38;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe6dac8, roughness: 0.7 })
+      );
+      head.position.y = 0.54;
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x100807 });
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+      eyeL.position.set(-0.028, 0.55, 0.075);
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+      eyeR.position.set(0.028, 0.55, 0.075);
+      const chada = new THREE.Mesh(
+        new THREE.ConeGeometry(0.068, 0.24, 8),
+        new THREE.MeshStandardMaterial({ color: 0xd9ad3c, metalness: 0.75, roughness: 0.28 })
+      );
+      chada.position.y = 0.71;
+      doll.add(dress, sabai, head, eyeL, eyeR, chada);
+    }
 
-    doll.add(dress, sabai, head, eyeL, eyeR, chada);
     scene.add(doll);
     return doll;
   }
@@ -816,37 +931,51 @@ export class WorldBuilder {
     scene: THREE.Scene,
     x: number,
     y: number,
-    z: number
+    z: number,
+    radioModel: THREE.Group | null
   ): { group: THREE.Group; light: THREE.PointLight } {
     const group = new THREE.Group();
     group.position.set(x, y, z);
     group.rotation.y = -0.45;
 
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.2, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0x3d2416, roughness: 0.82 })
-    );
-    body.position.y = 0.1;
-    body.userData = { interactType: 'radio' };
+    if (radioModel) {
+      const m = radioModel.clone();
+      // Rotate -90 deg around Y so the front grille & knobs face +Z (bloody handprint on side!)
+      m.rotation.y = -Math.PI / 2;
+      m.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData = { interactType: 'radio' };
+        }
+      });
+      group.add(m);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.2, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x3d2416, roughness: 0.82 })
+      );
+      body.position.y = 0.1;
+      body.userData = { interactType: 'radio' };
 
-    const grille = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.16, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.95 })
-    );
-    grille.position.set(-0.05, 0.1, 0.082);
-    grille.userData = { interactType: 'radio' };
+      const grille = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.16, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.95 })
+      );
+      grille.position.set(-0.05, 0.1, 0.082);
+      grille.userData = { interactType: 'radio' };
 
-    const dial = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.09, 0.05),
-      new THREE.MeshBasicMaterial({ color: 0x2e4d3a })
-    );
-    dial.position.set(0.085, 0.12, 0.082);
-    dial.userData = { interactType: 'radio' };
+      const dial = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.09, 0.05),
+        new THREE.MeshBasicMaterial({ color: 0x2e4d3a })
+      );
+      dial.position.set(0.085, 0.12, 0.082);
+      dial.userData = { interactType: 'radio' };
+      group.add(body, grille, dial);
+    }
 
     const light = new THREE.PointLight(0x4eff9c, 0, 2.8);
-    light.position.set(0.08, 0.12, 0.18);
+    light.position.set(0.06, 0.13, 0.22);
+    group.add(light);
 
-    group.add(body, grille, dial, light);
     scene.add(group);
     return { group, light };
   }

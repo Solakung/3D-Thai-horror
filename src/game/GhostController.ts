@@ -304,6 +304,7 @@ export class GhostController {
     playerSprinting: boolean,
     isUsingMirror: boolean,
     isBetweenLegs: boolean,
+    isHidingInWardrobe: boolean,
     activityMultiplier: number,
     world: WorldHandles,
     tools: OccultToolsManager,
@@ -518,7 +519,12 @@ export class GhostController {
       const brightOrNoisy = tools.lanternLit || isUsingMirror || playerSprinting;
 
       let detected = false;
-      if (ghostRoom === playerRoom && (distToPlayer < 4.8 || brightOrNoisy)) {
+      if (isHidingInWardrobe) {
+        // Safely hidden inside the antique wardrobe as long as lantern stays OFF!
+        if (tools.lanternLit && distToPlayer < 10.5) {
+          detected = true;
+        }
+      } else if (ghostRoom === playerRoom && (distToPlayer < 4.8 || brightOrNoisy)) {
         detected = true;
       } else if (!blockedByDoor && brightOrNoisy && distToPlayer < 9.0) {
         detected = true;
@@ -550,8 +556,13 @@ export class GhostController {
         }
       }
 
-      // Catch check only if very close AND not safely behind a closed door in another room
-      if (distToPlayer < 1.15 && (!blockedByDoor || ghostRoom === playerRoom)) {
+      // Catch check only if very close AND not safely hidden in a dark wardrobe or behind a closed door
+      const safelyInWardrobe = isHidingInWardrobe && !tools.lanternLit;
+      if (
+        !safelyInWardrobe &&
+        distToPlayer < 1.25 &&
+        (!blockedByDoor || ghostRoom === playerRoom)
+      ) {
         audio.play('pmh_jumpscare', 1.0);
         audio.play('body_fall', 0.95);
         audio.play('hit', 0.85);
