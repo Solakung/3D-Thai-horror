@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AudioManager } from './AudioManager';
-import { getRoomAt, HAUNTABLE_ROOMS } from './ghostData';
+import { getRoomAt, getRoomFloorY, HAUNTABLE_ROOMS } from './ghostData';
 import type { GhostDefinition, RoomBounds, RoomId } from './types';
 import type { WorldHandles } from './WorldBuilder';
 import type { OccultToolsManager } from './OccultTools';
@@ -47,7 +47,7 @@ export class GhostController {
   private roamTarget = new THREE.Vector3();
   private huntPatrolTarget = new THREE.Vector3();
   private lastKnownPlayerPos: THREE.Vector3 | null = null;
-  private eventTimer = 5;
+  private eventTimer = 3.5;
   private huntTimer = 0;
   private huntWarningTimer = 0;
   private huntCooldown = 22;
@@ -70,6 +70,7 @@ export class GhostController {
   private radioStaticCooldown = 0;
   private dollMovedNoticed = false;
   private voiceHeardWarned = false;
+  private blackoutTimer = 0;
 
   constructor(private scene: THREE.Scene) {
     this.ghostLight = new THREE.PointLight(0x86e8b8, 0, 7.5);
@@ -201,12 +202,14 @@ export class GhostController {
     this.radioStaticCooldown = 0;
     this.dollMovedNoticed = false;
     this.voiceHeardWarned = false;
+    this.blackoutTimer = 0;
 
+    const hauntedY = getRoomFloorY(this.hauntedRoom);
     this.root.rotation.set(0, 0, 0);
-    this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+    this.root.position.set(this.hauntedRoom.centerX, hauntedY, this.hauntedRoom.centerZ);
     this.roamTarget.copy(this.root.position);
     this.huntPatrolTarget.copy(this.root.position);
-    this.spiritOrbsGroup.position.set(this.hauntedRoom.centerX, 1.35, this.hauntedRoom.centerZ);
+    this.spiritOrbsGroup.position.set(this.hauntedRoom.centerX, hauntedY + 1.28, this.hauntedRoom.centerZ);
     this.ghostLight.color.setHex(ghost.tintColor);
 
     if (this.modelGroup) {
@@ -396,7 +399,11 @@ export class GhostController {
     this.manifestMode = 'stare';
     this.manifestTimer = 3.2;
     this.root.rotation.z = 0;
-    this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+    this.root.position.set(
+      this.hauntedRoom.centerX,
+      getRoomFloorY(this.hauntedRoom),
+      this.hauntedRoom.centerZ
+    );
     this.root.visible = true;
     this.ghostLight.intensity = 2.4;
     audio.play('manifest', 0.9);
@@ -406,7 +413,7 @@ export class GhostController {
     const room = HAUNTABLE_ROOMS[Math.floor(Math.random() * HAUNTABLE_ROOMS.length)];
     return new THREE.Vector3(
       THREE.MathUtils.lerp(room.minX + 1.2, room.maxX - 1.2, Math.random()),
-      0.08,
+      getRoomFloorY(room),
       THREE.MathUtils.lerp(room.minZ + 1.2, room.maxZ - 1.2, Math.random())
     );
   }
@@ -420,6 +427,9 @@ export class GhostController {
       bedroom: 'bedroom',
       veranda: 'veranda',
       porch: 'front',
+      upper_master: 'upper_master',
+      upper_attic: 'upper_attic',
+      upper_balcony: 'upper_balcony',
     };
     const checkIds = [doorMap[roomA], doorMap[roomB]].filter(Boolean) as string[];
     for (const id of checkIds) {
@@ -589,38 +599,45 @@ export class GhostController {
       world.rockingChair.rotation.x = Math.sin(time * 5.2) * 0.22 * this.rockingEnergy;
     }
 
-    // Flicker house lights during hunt or manifestation
+    // Flicker eerie dim house bulbs during hunt, manifestation, or sudden bulb blackout scare!
+    if (this.blackoutTimer > 0) {
+      this.blackoutTimer = Math.max(0, this.blackoutTimer - dt);
+    }
     for (const light of world.houseLights) {
-      if (this.isHunting) {
-        light.intensity = Math.random() > 0.55 ? 1.6 : 0.08;
+      if (this.blackoutTimer > 0) {
+        light.intensity = 0;
+      } else if (this.isHunting) {
+        light.intensity = Math.random() > 0.58 ? 0.95 : 0.03;
       } else if (this.isManifested) {
-        light.intensity = 0.45 + Math.sin(time * 26) * 0.42;
+        light.intensity = 0.28 + Math.sin(time * 26) * 0.25;
       } else {
-        light.intensity = 1.1;
+        light.intensity = 0.34;
       }
     }
 
-    // --- HUNT MODE (Phasmophobia-style: Front Door Locked + Blinking Ghost + Stealth Hiding!) ---
+    // --- HUNT MODE (Phasmophobia-style: Front Door Locked + Blinking Ghost + 2-Story Stealth Hiding!) ---
     if (this.isHunting) {
       this.huntTimer -= dt;
       this.setAnimState('hunt');
       this.applyHorrorAnimation(dt, time, true, false);
 
-      // Irregular Hunt Blink (ผีกระพริบติดๆ ดับๆ ระหว่างไล่ล่า!)
+      const playerFloorY = playerPos.y >= 2.35 ? 3.68 : 0.08;
       const distToPlayer = Math.hypot(
         playerPos.x - this.root.position.x,
         playerPos.z - this.root.position.z
       );
+      const sameFloor = Math.abs(this.root.position.y - playerFloorY) < 1.65;
+      const dist3d = Math.hypot(distToPlayer, this.root.position.y - playerFloorY);
+
       this.blinkTimer -= dt;
       if (this.blinkTimer <= 0) {
         this.blinkVisible = !this.blinkVisible;
-        const speedFactor = distToPlayer < 4.5 ? 0.72 : 1.0;
+        const speedFactor = dist3d < 4.5 ? 0.72 : 1.0;
         this.blinkTimer =
           (this.blinkVisible ? 0.2 + Math.random() * 0.2 : 0.14 + Math.random() * 0.22) *
           speedFactor;
       }
       this.root.visible = this.blinkVisible;
-      // Krasue pulses eerie emerald-crimson bioluminescent light while floating!
       if (this.ghost.id === 'krasue') {
         this.ghostLight.color.setHex(Math.sin(time * 9) > 0 ? 0x6dff9b : 0xff3b2b);
         this.ghostLight.intensity = this.blinkVisible ? 3.8 : 0.65;
@@ -628,7 +645,6 @@ export class GhostController {
         this.ghostLight.intensity = this.blinkVisible ? 2.6 : 0;
       }
 
-      // Directional 3D spatial footsteps during Hunt — UNIQUE TELL: Krasue floats SILENTLY!
       if (this.ghost.id !== 'krasue') {
         this.ghostStepTimer -= dt;
         if (this.ghostStepTimer <= 0) {
@@ -642,7 +658,7 @@ export class GhostController {
             this.root.position.z,
             playerPos.x,
             playerPos.z,
-            20,
+            22,
             isHeavy ? 0.96 : 0.78,
             0.35,
             stepPitch
@@ -650,7 +666,6 @@ export class GhostController {
         }
       }
 
-      // Signature mid-hunt vocal/musical tells!
       this.signatureSoundTimer -= dt;
       if (this.signatureSoundTimer <= 0) {
         this.signatureSoundTimer = 4.2 + Math.random() * 2.5;
@@ -663,11 +678,10 @@ export class GhostController {
         }
       }
 
-      // Heartbeat loop (faster when closer!)
       this.heartbeatCooldown -= dt;
       if (this.heartbeatCooldown <= 0) {
-        this.heartbeatCooldown = distToPlayer < 5.5 ? 0.7 : 1.15;
-        audio.play('heartbeat', distToPlayer < 5.5 ? 0.95 : 0.65);
+        this.heartbeatCooldown = dist3d < 5.5 ? 0.7 : 1.15;
+        audio.play('heartbeat', dist3d < 5.5 ? 0.95 : 0.65);
       }
 
       // Check if ghost walks into a placed Sacred Yant Ward!
@@ -684,74 +698,73 @@ export class GhostController {
         }
       }
 
-      // If player somehow escaped outside yard, end hunt
       if (playerRoom === 'yard') {
         this.endHuntCalmly(world, callbacks);
         callbacks.onToast('คุณพ้นออกมาถึงเขตศาลพระภูมิได้ทัน! วิญญาณไม่กล้าข้ามออกมา', false);
         return;
       }
 
-      // Stealth Detection Check: does the ghost see/sense/hear the player?
-      const ghostRoom = getRoomAt(this.root.position.x, this.root.position.z).id;
+      // Stealth Detection Check (2-story floor-aware!)
+      const ghostRoom = getRoomAt(this.root.position.x, this.root.position.z, this.root.position.y).id;
       const blockedByDoor = this.isDoorClosedBetween(ghostRoom, playerRoom, world);
       const brightOrNoisy = tools.lanternLit || isUsingMirror || playerSprinting || playerTalking;
 
       let detected = false;
-      if (playerTalking && distToPlayer < 11.5) {
-        // Phasmophobia-style voice detection: speaking/screaming reveals you even inside wardrobes or behind doors!
+      if (playerTalking && dist3d < 12.0) {
         detected = true;
         if (!this.voiceHeardWarned) {
           this.voiceHeardWarned = true;
           callbacks.onToast('ผีได้ยินเสียงจากไมค์ของคุณแล้ว!! รีบเงียบเสียงทันที!', true);
         }
       } else if (isHidingInWardrobe) {
-        // Safely hidden inside the antique wardrobe as long as lantern stays OFF and you stay quiet!
-        if (tools.lanternLit && distToPlayer < 10.5) {
+        if (sameFloor && tools.lanternLit && distToPlayer < 10.5) {
           detected = true;
         }
-      } else if (ghostRoom === playerRoom && (distToPlayer < 4.8 || brightOrNoisy)) {
+      } else if (sameFloor && ghostRoom === playerRoom && (distToPlayer < 4.8 || brightOrNoisy)) {
         detected = true;
-      } else if (!blockedByDoor && brightOrNoisy && distToPlayer < 9.0) {
+      } else if (sameFloor && !blockedByDoor && brightOrNoisy && distToPlayer < 9.0) {
         detected = true;
-      } else if (!blockedByDoor && distToPlayer < 3.2) {
+      } else if (sameFloor && !blockedByDoor && distToPlayer < 3.2) {
+        detected = true;
+      } else if (!sameFloor && (playerSprinting || playerTalking) && dist3d < 10.5) {
         detected = true;
       }
 
       this.playerDetectedDuringHunt = detected;
 
-      // Personality-specific chase speed modifiers!
       let traitSpeedMult = 1.0;
       if (this.ghost.id === 'phi_pop' && (playerSanity < 45 || playerRoom === 'kitchen' || ghostRoom === 'kitchen')) {
-        traitSpeedMult = 1.22; // Phi Pop surges faster when smelling fear or near kitchen!
+        traitSpeedMult = 1.22;
       } else if (this.ghost.id === 'phi_tai_hong' && this.spiritDisrespected) {
-        traitSpeedMult = 1.15; // Wrathful surge if player disrespected the Spirit House!
+        traitSpeedMult = 1.15;
       }
 
       let targetPos: THREE.Vector3;
       let moveSpeed: number;
 
       if (detected) {
-        this.lastKnownPlayerPos = new THREE.Vector3(playerPos.x, 0.08, playerPos.z);
+        this.lastKnownPlayerPos = new THREE.Vector3(playerPos.x, playerFloorY, playerPos.z);
         targetPos = this.lastKnownPlayerPos;
         moveSpeed = this.ghost.huntSpeed * this.huntSpeedMult * traitSpeedMult;
       } else if (this.lastKnownPlayerPos) {
         targetPos = this.lastKnownPlayerPos;
         moveSpeed = this.ghost.huntSpeed * 0.85 * this.huntSpeedMult * traitSpeedMult;
-        if (this.root.position.distanceTo(targetPos) < 0.8) {
+        if (this.root.position.distanceTo(targetPos) < 0.9) {
           this.lastKnownPlayerPos = null;
           this.huntPatrolTarget = this.pickRandomPatrolPoint();
         }
       } else {
         targetPos = this.huntPatrolTarget;
         moveSpeed = this.ghost.huntSpeed * 0.68 * this.huntSpeedMult;
-        if (this.root.position.distanceTo(targetPos) < 0.9) {
+        if (this.root.position.distanceTo(targetPos) < 1.0) {
           this.huntPatrolTarget = this.pickRandomPatrolPoint();
         }
       }
 
-      // Catch check only if very close AND not safely hidden in a dark silent wardrobe or behind a closed door
+      // Catch check only if on same floor & very close AND not safely hidden!
       const safelyInWardrobe = isHidingInWardrobe && !tools.lanternLit && !playerTalking;
       if (
+        sameFloor &&
         !safelyInWardrobe &&
         distToPlayer < 1.25 &&
         (!blockedByDoor || ghostRoom === playerRoom)
@@ -764,19 +777,50 @@ export class GhostController {
         return;
       }
 
+      // 2-story stair routing: if target is on the other floor, route smoothly through the stairwell!
+      let moveTarget = targetPos;
+      const needFloorChange = Math.abs(targetPos.y - this.root.position.y) > 1.5;
+      if (needFloorChange) {
+        const stairEntryZ = targetPos.y > this.root.position.y ? 1.15 : -1.85;
+        const onStairs =
+          this.root.position.x > 2.15 &&
+          this.root.position.x < 4.15 &&
+          this.root.position.z >= -2.1 &&
+          this.root.position.z <= 1.45;
+        if (!onStairs) {
+          moveTarget = new THREE.Vector3(3.15, this.root.position.y, stairEntryZ);
+        } else {
+          const stairExitZ = targetPos.y > this.root.position.y ? -2.25 : 1.5;
+          moveTarget = new THREE.Vector3(3.15, targetPos.y, stairExitZ);
+        }
+      }
+
       const dir = new THREE.Vector3(
-        targetPos.x - this.root.position.x,
+        moveTarget.x - this.root.position.x,
         0,
-        targetPos.z - this.root.position.z
+        moveTarget.z - this.root.position.z
       );
       if (dir.lengthSq() > 0.01) {
         dir.normalize();
         this.root.position.addScaledVector(dir, moveSpeed * dt);
         this.root.rotation.y = Math.atan2(dir.x, dir.z);
       }
-      if (this.ghost.floatHeight > 0) {
-        this.root.position.y = 0.08 + Math.sin(time * 4.5) * 0.16;
+
+      // Smooth vertical elevation on staircase or floor
+      const inStairFootprint =
+        this.root.position.x >= 2.15 &&
+        this.root.position.x <= 4.15 &&
+        this.root.position.z >= -1.95 &&
+        this.root.position.z <= 1.35;
+      let baseGhostY = targetPos.y > 2.2 && !needFloorChange ? 3.68 : 0.08;
+      if (inStairFootprint) {
+        const st = THREE.MathUtils.clamp((1.3 - this.root.position.z) / 3.2, 0, 1);
+        baseGhostY = 0.08 + st * 3.6;
+      } else {
+        baseGhostY = this.root.position.y >= 2.2 ? 3.68 : 0.08;
       }
+      const floatBob = this.ghost.floatHeight > 0 ? Math.sin(time * 4.5) * 0.16 : 0;
+      this.root.position.y = THREE.MathUtils.lerp(this.root.position.y, baseGhostY + floatBob, Math.min(1, dt * 8));
 
       if (this.huntTimer <= 0) {
         this.endHuntCalmly(world, callbacks);
@@ -790,11 +834,10 @@ export class GhostController {
     const wrathCooldownRate = this.ghost.id === 'phi_tai_hong' && this.spiritDisrespected ? 1.45 : 1.0;
     this.huntCooldown = Math.max(0, this.huntCooldown - dt * wrathCooldownRate);
 
-    // Periodic ambient personality tells while roaming inside the house!
     if (playerRoom !== 'yard' && !this.isManifested) {
       this.signatureSoundTimer -= dt;
       if (this.signatureSoundTimer <= 0) {
-        this.signatureSoundTimer = 14 + Math.random() * 10;
+        this.signatureSoundTimer = 11 + Math.random() * 8;
         const gx = this.root.position.x;
         const gz = this.root.position.z;
         if (this.ghost.id === 'nang_ram') {
@@ -810,11 +853,9 @@ export class GhostController {
     // Handle active close-up Ghost Event (Corner Stare or Fake-out Lunge!)
     if (this.manifestTimer > 0) {
       this.manifestTimer -= dt;
-      // Subtle rapid flicker during ghost event
       this.root.visible = Math.sin(time * 28) > -0.65;
       this.ghostLight.intensity = 2.0;
 
-      // Always face the player during close-up event
       const toPlayer = new THREE.Vector3(
         playerPos.x - this.root.position.x,
         0,
@@ -831,7 +872,6 @@ export class GhostController {
         if (dist > 1.25) {
           this.root.position.addScaledVector(toPlayer, 5.4 * dt);
         } else {
-          // Vanish right in the player's face!
           this.manifestTimer = 0;
           audio.play('breath_ear', 1.0);
           audio.play('stinger', 0.9);
@@ -846,7 +886,11 @@ export class GhostController {
         this.root.visible = false;
         this.root.rotation.z = 0;
         this.setAnimState('idle');
-        this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+        this.root.position.set(
+          this.hauntedRoom.centerX,
+          getRoomFloorY(this.hauntedRoom),
+          this.hauntedRoom.centerZ
+        );
       }
       return;
     }
@@ -865,7 +909,11 @@ export class GhostController {
         this.lastKnownPlayerPos = null;
         this.huntPatrolTarget = this.pickRandomPatrolPoint();
         this.root.rotation.z = 0;
-        this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+        this.root.position.set(
+          this.hauntedRoom.centerX,
+          getRoomFloorY(this.hauntedRoom),
+          this.hauntedRoom.centerZ
+        );
         this.setFrontDoorLocked(world, true, audio);
         audio.play('growl', 0.95);
         audio.play('stinger', 0.85);
@@ -880,17 +928,19 @@ export class GhostController {
     }
 
     // Subtle roaming inside haunted room
+    const hauntedY = getRoomFloorY(this.hauntedRoom);
     const toTarget = new THREE.Vector3().subVectors(this.roamTarget, this.root.position);
     toTarget.y = 0;
     if (toTarget.length() < 0.35) {
       this.roamTarget.set(
         THREE.MathUtils.lerp(this.hauntedRoom.minX + 1.0, this.hauntedRoom.maxX - 1.0, Math.random()),
-        0.08,
+        hauntedY,
         THREE.MathUtils.lerp(this.hauntedRoom.minZ + 1.0, this.hauntedRoom.maxZ - 1.0, Math.random())
       );
     } else {
       toTarget.normalize();
       this.root.position.addScaledVector(toTarget, 0.85 * dt);
+      this.root.position.y = hauntedY;
       this.root.rotation.y = Math.atan2(toTarget.x, toTarget.z);
     }
 
@@ -904,7 +954,7 @@ export class GhostController {
       this.huntCooldown <= 0 &&
       playerSanity <= this.ghost.huntSanityThreshold &&
       playerRoom !== 'porch' &&
-      Math.random() < dt * 0.14 * activityMultiplier
+      Math.random() < dt * 0.16 * activityMultiplier
     ) {
       this.huntWarningActive = true;
       this.huntWarningTimer = 2.8;
@@ -916,10 +966,10 @@ export class GhostController {
       return;
     }
 
-    // Paranormal Activity Timer (gives ghost active chances to haunt while player waits!)
+    // Paranormal Activity Timer (tighter pacing so the 2-story house feels relentlessly terrifying!)
     this.eventTimer -= dt * this.ghost.activityRate * activityMultiplier;
     if (this.eventTimer <= 0) {
-      this.eventTimer = 4.5 + Math.random() * 5.0;
+      this.eventTimer = 3.4 + Math.random() * 4.0;
       this.triggerParanormalEvent(
         playerPos,
         playerYaw,
@@ -945,7 +995,11 @@ export class GhostController {
     this.root.rotation.z = 0;
     this.setAnimState('idle');
     this.setFrontDoorLocked(world, false);
-    this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
+    this.root.position.set(
+      this.hauntedRoom.centerX,
+      getRoomFloorY(this.hauntedRoom),
+      this.hauntedRoom.centerZ
+    );
     callbacks.onHuntStateChange(false);
   }
 
@@ -1085,8 +1139,31 @@ export class GhostController {
       return;
     }
 
-    // 5. Directional 3D whispers, 3 knocks, dragging chains, child laugh, lone door creak
-    if (roll < 0.83) {
+    // 5. Sudden Bulb Blackout + Whisper Behind Neck, OR Upstairs Footsteps Pacing Overhead!
+    if (roll < 0.86) {
+      if (this.blackoutTimer <= 0 && Math.random() < 0.42) {
+        this.blackoutTimer = 4.2;
+        audio.play('breath_ear', 0.92);
+        audio.play('passing_whisper', 0.78);
+        callbacks.onSanityDrop(6);
+        callbacks.onToast('พรึบ!! หลอดไฟทั้งเรือนดับวูบลงพร้อมเสียงลมหายใจเย็นเยือกข้างต้นคอ!', true);
+        return;
+      }
+      if (playerPos.y < 2.2 && Math.random() < 0.55) {
+        // Heavy footsteps pacing directly across the Floor 2 wooden floorboards overhead!
+        audio.playSpatial('floor_creak_1', playerPos.x + 0.5, playerPos.z - 0.5, playerPos.x, playerPos.z, 18, 0.95);
+        setTimeout(() => {
+          audio.playSpatial('footstep', playerPos.x - 0.6, playerPos.z - 0.8, playerPos.x, playerPos.z, 18, 0.9, 0.4, 0.76);
+        }, 420);
+        setTimeout(() => {
+          audio.playSpatial('footstep', playerPos.x + 0.4, playerPos.z - 1.2, playerPos.x, playerPos.z, 18, 0.86, 0.4, 0.74);
+        }, 900);
+        callbacks.onSanityDrop(5);
+        callbacks.onToast('ตึง... ตึง... ตึง... มีเสียงฝีเท้าหนักๆ เดินวนอยู่บนพื้นไม้ชั้น 2 เหนือหัวคุณ!', true);
+        callbacks.onLog('ได้ยินเสียงฝีเท้าหนักๆ เดินวนอยู่บนชั้น 2 เหนือศีรษะ');
+        return;
+      }
+
       const sounds = [
         'whisper_1',
         'three_knocks',
@@ -1119,8 +1196,10 @@ export class GhostController {
       return;
     }
 
-    // 6. Close-Up Ghost Event: Shadow Corner Silhouette, Upside-down Ceiling Hang, Corner Stare, OR Fake-Out Lunge!
+    // 6. Close-Up Ghost Event (2-story floor-aware!): Shadow Corner Silhouette, Upside-down Ceiling Hang, Corner Stare, OR Fake-Out Lunge!
     if (playerRoom !== 'yard' && playerRoom !== 'porch') {
+      const playerFloorY = playerPos.y >= 2.35 ? 3.68 : 0.08;
+      const currentRoomName = getRoomAt(playerPos.x, playerPos.z, playerPos.y).name;
       const fwd = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
       const modeRoll = Math.random();
       const mode: ManifestMode =
@@ -1139,10 +1218,10 @@ export class GhostController {
       const sz = THREE.MathUtils.clamp(playerPos.z + fwd.z * spawnDist, -9.2, 2.8);
 
       if (mode === 'ceiling') {
-        this.root.position.set(sx, 3.38, sz);
+        this.root.position.set(sx, playerFloorY + 3.3, sz);
         this.root.rotation.z = Math.PI;
       } else {
-        this.root.position.set(sx, 0.08, sz);
+        this.root.position.set(sx, playerFloorY, sz);
         this.root.rotation.z = 0;
       }
 
@@ -1162,20 +1241,20 @@ export class GhostController {
       if (mode === 'shadow_corner') {
         callbacks.onSanityDrop(9);
         callbacks.onToast('เงาตะคุ่มสีดำยืนจ้องคุณเงียบๆ จากมุมห้อง ก่อนจะเลือนหายไปกับความมืด!', true);
-        callbacks.onLog(`พบเงาดำยืนจ้องจากมุมมืดใน${getRoomAt(playerPos.x, playerPos.z).name}`);
+        callbacks.onLog(`พบเงาดำยืนจ้องจากมุมมืดใน${currentRoomName}`);
       } else if (mode === 'ceiling') {
         audio.play('gasp_suckback', 0.92);
         callbacks.onSanityDrop(13);
         callbacks.onToast('เงยหน้าสิ... มีร่างห้อยหัวลงมาจากขื่อเพดานจ้องมองคุณอยู่!', true);
-        callbacks.onLog(`ผีโผล่ห้อยหัวลงมาจากเพดานใน${getRoomAt(playerPos.x, playerPos.z).name}`);
+        callbacks.onLog(`ผีโผล่ห้อยหัวลงมาจากเพดานใน${currentRoomName}`);
       } else if (mode === 'stare') {
         audio.playSpatial('creepy_laugh', sx, sz, playerPos.x, playerPos.z, 20, 0.82);
         callbacks.onSanityDrop(12);
         callbacks.onToast('ร่างวิญญาณยืนจ้องคุณเงียบๆ อยู่เบื้องหน้า!', true);
-        callbacks.onLog(`ผีโผล่ยืนจ้องใกล้ตัวใน${getRoomAt(playerPos.x, playerPos.z).name}`);
+        callbacks.onLog(`ผีโผล่ยืนจ้องใกล้ตัวใน${currentRoomName}`);
       } else {
         audio.playSpatial('manifest', sx, sz, playerPos.x, playerPos.z, 20, 0.88);
-        callbacks.onLog(`ผีพุ่งชาร์จหลอกใน${getRoomAt(playerPos.x, playerPos.z).name}`);
+        callbacks.onLog(`ผีพุ่งชาร์จหลอกใน${currentRoomName}`);
       }
     }
   }

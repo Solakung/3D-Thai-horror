@@ -54,6 +54,8 @@ export interface WorldHandles {
   friendModelTemplates: (THREE.Group | null)[];
   templeGroup: THREE.Group;
   crematoriumLight: THREE.PointLight;
+  tamnakLights: THREE.PointLight[];
+  setZoneLighting: (inHub: boolean) => void;
   setActiveMap: (mapId: MapId) => void;
 }
 
@@ -72,15 +74,15 @@ export class WorldBuilder {
     const houseLights: THREE.PointLight[] = [];
     const poltergeistProps: THREE.Object3D[] = [];
 
-    // Night atmosphere & fog
-    scene.background = new THREE.Color(0x070a0f);
-    scene.fog = new THREE.FogExp2(0x080b10, 0.036);
+    // Deep suffocating Thai midnight horror atmosphere & creeping fog
+    scene.background = new THREE.Color(0x05070b);
+    scene.fog = new THREE.FogExp2(0x06090e, 0.046);
 
-    // Subtle cool moonlight + faint ambient so darkness feels dread-inducing yet readable
-    const hemi = new THREE.HemisphereLight(0x3f5873, 0x1a130e, 0.68);
+    // Dim cold moonlight so outdoor yard is readable while indoor rooms stay pitch-dark & terrifying!
+    const hemi = new THREE.HemisphereLight(0x283b54, 0x0e0a07, 0.26);
     scene.add(hemi);
 
-    const moon = new THREE.DirectionalLight(0x88acd4, 0.88);
+    const moon = new THREE.DirectionalLight(0x6e90b8, 0.48);
     moon.position.set(-14, 24, 18);
     scene.add(moon);
 
@@ -93,7 +95,7 @@ export class WorldBuilder {
     scene.add(moonMesh);
 
     // Load user PBR textures
-    onProgress?.('กำลังปูพื้นดินและผนังไม้เรือนเก่า...');
+    onProgress?.('กำลังสร้างเรือนไม้ร้าง 2 ชั้น และจัดวางของขลัง...');
     const woodTex = this.loadTiledTexture('assets/textures/wood_diff.jpg', 3, 2);
     const floorWoodTex = this.loadTiledTexture('assets/textures/wood_diff.jpg', 6, 5);
     const groundTex = this.loadTiledTexture('assets/textures/forest_ground_diff.jpg', 18, 18);
@@ -103,32 +105,32 @@ export class WorldBuilder {
       map: groundTex,
       roughness: 0.95,
       metalness: 0.02,
-      color: 0x6b7060,
+      color: 0x5c6152,
     });
     const gravelMat = new THREE.MeshStandardMaterial({
       map: gravelTex,
       roughness: 0.92,
-      color: 0x7b756b,
+      color: 0x6b655c,
     });
     const wallWoodMat = new THREE.MeshStandardMaterial({
       map: woodTex,
       roughness: 0.88,
       metalness: 0.05,
-      color: 0x5c4232,
+      color: 0x4c3628,
     });
     const darkBeamMat = new THREE.MeshStandardMaterial({
       map: woodTex,
       roughness: 0.92,
-      color: 0x2a1c14,
+      color: 0x241710,
     });
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorWoodTex,
       roughness: 0.82,
       metalness: 0.04,
-      color: 0x684b36,
+      color: 0x573e2c,
     });
     const roofMat = new THREE.MeshStandardMaterial({
-      color: 0x221611,
+      color: 0x1b120e,
       roughness: 0.95,
     });
 
@@ -142,17 +144,18 @@ export class WorldBuilder {
     path.position.set(0, 0.015, 12.2);
     scene.add(path);
 
-    // Perimeter fence colliders (keep player within haunted grounds)
+    // Perimeter fence colliders (keep player within haunted grounds on Floor 1)
     const addBoundary = (minX: number, maxX: number, minZ: number, maxZ: number) => {
-      colliders.push({ minX, maxX, minZ, maxZ });
+      colliders.push({ minX, maxX, minZ, maxZ, floor: 1 });
     };
     addBoundary(-18, 18, 18.5, 20);
     addBoundary(-18, 18, -16, -14.8);
     addBoundary(-17.5, -16.5, -16, 20);
     addBoundary(16.5, 17.5, -16, 20);
 
-    // Helper for adding walls with automatic collision boxes
+    // Helper for adding floor-aware walls with automatic collision boxes
     const wallH = 3.5;
+    const FLOOR2_Y = 3.68;
     const addWall = (
       x1: number,
       z1: number,
@@ -160,16 +163,20 @@ export class WorldBuilder {
       z2: number,
       thickness = 0.24,
       height = wallH,
-      mat: THREE.Material = wallWoodMat
+      mat: THREE.Material = wallWoodMat,
+      floor: 1 | 2 = 1
     ) => {
+      const baseY = floor === 2 ? FLOOR2_Y : 0.08;
       const dx = x2 - x1;
       const dz = z2 - z1;
       const len = Math.hypot(dx, dz);
       const cx = (x1 + x2) / 2;
       const cz = (z1 + z2) / 2;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, height, thickness), mat);
-      mesh.position.set(cx, height / 2 + 0.08, cz);
+      mesh.position.set(cx, baseY + height / 2, cz);
       mesh.rotation.y = -Math.atan2(dz, dx);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       scene.add(mesh);
 
       const isHoriz = Math.abs(dx) >= Math.abs(dz);
@@ -179,6 +186,7 @@ export class WorldBuilder {
           maxX: Math.max(x1, x2) + 0.1,
           minZ: cz - thickness / 2 - 0.15,
           maxZ: cz + thickness / 2 + 0.15,
+          floor,
         });
       } else {
         colliders.push({
@@ -186,11 +194,34 @@ export class WorldBuilder {
           maxX: cx + thickness / 2 + 0.15,
           minZ: Math.min(z1, z2) - 0.1,
           maxZ: Math.max(z1, z2) + 0.1,
+          floor,
         });
       }
     };
 
-    // Helper for interactive wooden swinging doors
+    // Shared materials for authentic Antique Thai Paneled Teak Doors (ประตูไม้สักลูกฟักโบราณ)
+    const doorWoodMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: 0x3f271a,
+      roughness: 0.84,
+    });
+    const doorPanelMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: 0x2b1a11,
+      roughness: 0.9,
+    });
+    const doorBrassMat = new THREE.MeshStandardMaterial({
+      color: 0xc2984b,
+      metalness: 0.72,
+      roughness: 0.34,
+    });
+    const doorIronMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1a1c,
+      metalness: 0.65,
+      roughness: 0.55,
+    });
+
+    // Helper for authentic Thai paneled swinging wooden doors with jamb frames, louvers & double-sided handles
     const addDoor = (
       id: string,
       label: string,
@@ -198,43 +229,96 @@ export class WorldBuilder {
       hingeZ: number,
       axis: 'x' | 'z',
       width = 1.55,
-      openDir = 1
+      openDir = 1,
+      floor: 1 | 2 = 1
     ) => {
+      const baseY = floor === 2 ? FLOOR2_Y : 0.08;
       const pivot = new THREE.Group();
-      pivot.position.set(hingeX, 0.08, hingeZ);
-      const doorHeight = 2.55;
-      const doorMat = new THREE.MeshStandardMaterial({
-        map: woodTex,
-        color: 0x472e20,
-        roughness: 0.85,
-      });
+      pivot.position.set(hingeX, baseY, hingeZ);
+      const doorHeight = 2.48;
+
+      // Main teak door slab
       const doorMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(width, doorHeight, 0.12),
-        doorMat
+        new THREE.BoxGeometry(width, doorHeight, 0.09),
+        doorWoodMat
       );
       doorMesh.position.set(width / 2, doorHeight / 2, 0);
+      doorMesh.castShadow = true;
+      doorMesh.receiveShadow = true;
       doorMesh.userData = { interactType: 'door', doorId: id };
 
-      // Brass handle
-      const handle = new THREE.Mesh(
-        new THREE.SphereGeometry(0.055, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0xb88f46, metalness: 0.7, roughness: 0.35 })
-      );
-      handle.position.set(width - 0.16, 1.12, 0.09);
-      doorMesh.add(handle);
+      // Authentic carved recessed panels (ลูกฟักประตูไม้โบราณ) on BOTH faces
+      const panelW = width * 0.34;
+      for (const side of [-1, 1]) {
+        for (const px of [-width * 0.22, width * 0.22]) {
+          // Upper & lower recessed wooden panels
+          const topPanel = new THREE.Mesh(
+            new THREE.BoxGeometry(panelW, 0.82, 0.024),
+            doorPanelMat
+          );
+          topPanel.position.set(px, 0.52, side * 0.048);
+          topPanel.userData = { interactType: 'door', doorId: id };
+          doorMesh.add(topPanel);
 
-      // Lintels above doorway
-      const lintel = new THREE.Mesh(
-        new THREE.BoxGeometry(width + 0.25, wallH - doorHeight, 0.26),
-        darkBeamMat
-      );
-      if (axis === 'x') {
-        lintel.position.set(hingeX + width / 2, doorHeight + (wallH - doorHeight) / 2 + 0.08, hingeZ);
-      } else {
-        lintel.rotation.y = Math.PI / 2;
-        lintel.position.set(hingeX, doorHeight + (wallH - doorHeight) / 2 + 0.08, hingeZ - width / 2);
+          const botPanel = new THREE.Mesh(
+            new THREE.BoxGeometry(panelW, 0.78, 0.024),
+            doorPanelMat
+          );
+          botPanel.position.set(px, -0.54, side * 0.048);
+          botPanel.userData = { interactType: 'door', doorId: id };
+          doorMesh.add(botPanel);
+        }
+        // Horizontal center lock rail & antique brass doorknob + backplate on BOTH sides!
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(width - 0.14, 0.14, 0.022), darkBeamMat);
+        rail.position.set(0, -0.02, side * 0.048);
+        rail.userData = { interactType: 'door', doorId: id };
+        doorMesh.add(rail);
+
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.015), doorIronMat);
+        plate.position.set(width / 2 - 0.16, -0.08, side * 0.052);
+        doorMesh.add(plate);
+
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.06, 6), doorBrassMat);
+        stem.rotation.x = Math.PI / 2;
+        stem.position.set(width / 2 - 0.16, -0.08, side * 0.072);
+        doorMesh.add(stem);
+
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), doorBrassMat);
+        knob.position.set(width / 2 - 0.16, -0.08, side * 0.105);
+        doorMesh.add(knob);
       }
-      scene.add(lintel);
+
+      // Iron strap hinges near pivot edge
+      for (const hy of [-0.82, 0.82]) {
+        const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.115), doorIronMat);
+        hinge.position.set(-width / 2 + 0.09, hy, 0);
+        doorMesh.add(hinge);
+      }
+
+      // Fixed 3D Wooden Door Frame (วงกบประตู ซ้าย-ขวา-บน + ช่องลมไม้ฉลุโบราณเหนือประตู!)
+      const frameGroup = new THREE.Group();
+      frameGroup.position.set(hingeX, baseY, hingeZ);
+      frameGroup.rotation.y = axis === 'x' ? 0 : Math.PI / 2;
+
+      const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(0.11, doorHeight + 0.12, 0.28), darkBeamMat);
+      leftJamb.position.set(-0.04, doorHeight / 2 + 0.04, 0);
+      const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(0.11, doorHeight + 0.12, 0.28), darkBeamMat);
+      rightJamb.position.set(width + 0.04, doorHeight / 2 + 0.04, 0);
+      const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 0.14, 0.3), darkBeamMat);
+      headerBeam.position.set(width / 2, doorHeight + 0.07, 0);
+
+      // Traditional Thai wooden transom ventilation slats above door!
+      const transomH = wallH - doorHeight - 0.14;
+      const topFill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.22, 0.14, 0.26), darkBeamMat);
+      topFill.position.set(width / 2, wallH - 0.07, 0);
+      frameGroup.add(leftJamb, rightJamb, headerBeam, topFill);
+      const slatCount = 7;
+      for (let s = 1; s <= slatCount; s++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.045, Math.max(0.2, transomH), 0.08), darkBeamMat);
+        slat.position.set((width / (slatCount + 1)) * s, doorHeight + 0.14 + transomH / 2, 0);
+        frameGroup.add(slat);
+      }
+      scene.add(frameGroup);
 
       pivot.add(doorMesh);
       const closedAngle = axis === 'x' ? 0 : Math.PI / 2;
@@ -249,6 +333,7 @@ export class WorldBuilder {
               maxX: hingeX + width,
               minZ: hingeZ - 0.16,
               maxZ: hingeZ + 0.16,
+              floor,
             }
           : {
               id: `door-${id}`,
@@ -256,53 +341,129 @@ export class WorldBuilder {
               maxX: hingeX + 0.16,
               minZ: hingeZ - width,
               maxZ: hingeZ,
+              floor,
             };
       colliders.push(collider);
 
       doors.push({
         id,
         label,
+        floor,
         pivot,
         mesh: doorMesh,
         isOpen: false,
         lockedForHunt: false,
         closedAngle,
-        openAngle: closedAngle + (Math.PI * 0.52) * openDir,
+        openAngle: closedAngle + Math.PI * 0.52 * openDir,
         currentAngle: closedAngle,
         collider,
       });
     };
 
-    // --- HOUSE FLOOR & PORCH ---
+    // --- FLOOR 1 FLOORING & PORCH ---
     const houseFloor = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.16, 13.6), floorMat);
     houseFloor.position.set(0, 0, -3.2);
+    houseFloor.receiveShadow = true;
     scene.add(houseFloor);
 
     const porchFloor = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.16, 3.0), floorMat);
     porchFloor.position.set(0, 0, 4.9);
+    porchFloor.receiveShadow = true;
     scene.add(porchFloor);
 
     const backVeranda = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.16, 3.6), floorMat);
     backVeranda.position.set(0, 0, -11.6);
+    backVeranda.receiveShadow = true;
     scene.add(backVeranda);
 
-    // Ceiling + Traditional Thai Gable Roof (ทรงไทยจั่วสูง)
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.2, 17.2), darkBeamMat);
-    ceiling.position.set(0, wallH + 0.15, -4.6);
-    scene.add(ceiling);
+    // --- FLOOR 2 SLAB (Split cleanly into 4 sections leaving Stairwell Opening at X: 2.25..4.05, Z: -1.90..1.55!) ---
+    const addFloor2Slab = (x1: number, x2: number, z1: number, z2: number) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1, 0.18, z2 - z1), floorMat);
+      slab.position.set((x1 + x2) / 2, FLOOR2_Y - 0.09, (z1 + z2) / 2);
+      slab.receiveShadow = true;
+      slab.castShadow = true;
+      scene.add(slab);
+    };
+    addFloor2Slab(-10.2, 2.25, -13.4, 3.5); // West & center main deck + back balcony
+    addFloor2Slab(4.05, 10.2, -13.4, 3.5);  // East wing + back balcony
+    addFloor2Slab(2.25, 4.05, -13.4, -1.9); // Spacious 1.18m north landing behind top of stairs!
+    addFloor2Slab(2.25, 4.05, 1.55, 3.5);   // South edge in front of stairwell
 
-    // Gable roof slopes
-    const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.25, 19.6), roofMat);
-    leftSlope.position.set(-5.6, wallH + 2.35, -3.2);
-    leftSlope.rotation.z = 0.38;
+    // --- GRAND CREAKING WOODEN STAIRCASE (X: 2.35..3.95, Z: 1.30 -> -1.90, Y: 0.08 -> 3.68) ---
+    const stairSteps = 14;
+    const stairStartZ = 1.3;
+    const stairRun = 3.2;
+    for (let s = 0; s < stairSteps; s++) {
+      const t = (s + 0.5) / stairSteps;
+      const stepY = 0.08 + t * (FLOOR2_Y - 0.08);
+      const stepZ = stairStartZ - t * stairRun;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.12, 0.30), floorMat);
+      tread.position.set(3.15, stepY - 0.05, stepZ);
+      tread.receiveShadow = true;
+      tread.castShadow = true;
+      scene.add(tread);
+    }
+    // Diagonal wooden stair stringers & handrail posts along both sides of stairs
+    const stairRunLen = Math.hypot(stairRun, FLOOR2_Y - 0.08);
+    const stairPitch = Math.atan2(FLOOR2_Y - 0.08, stairRun);
+    const stairMidZ = stairStartZ - stairRun / 2;
+    for (const sx of [2.32, 3.98]) {
+      const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, stairRunLen), darkBeamMat);
+      stringer.position.set(sx, (0.08 + FLOOR2_Y) / 2 - 0.08, stairMidZ);
+      stringer.rotation.x = stairPitch;
+      scene.add(stringer);
+
+      const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, stairRunLen), darkBeamMat);
+      handrail.position.set(sx, (0.08 + FLOOR2_Y) / 2 + 0.88, stairMidZ);
+      handrail.rotation.x = stairPitch;
+      scene.add(handrail);
+
+      for (let p = 0; p <= 4; p++) {
+        const pt = p / 4;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.96, 0.08), darkBeamMat);
+        post.position.set(sx, 0.08 + pt * (FLOOR2_Y - 0.08) + 0.48, stairStartZ - pt * stairRun);
+        scene.add(post);
+      }
+    }
+    // Floor 1 stair side rail & under-stair blocker (prevents clipping sideways through stairs)
+    colliders.push({ minX: 2.24, maxX: 2.42, minZ: -1.95, maxZ: 1.25, floor: 1 });
+    colliders.push({ minX: 2.28, maxX: 4.02, minZ: -2.05, maxZ: -1.78, floor: 1 });
+    // Floor 2 stairwell guardrails (keeps player from walking off into the stairwell hole!)
+    addWall(2.22, -1.9, 2.22, 1.56, 0.12, 1.05, darkBeamMat, 2);
+    addWall(2.22, 1.56, 4.06, 1.56, 0.12, 1.05, darkBeamMat, 2);
+    addWall(4.06, -1.9, 4.06, 1.56, 0.12, 1.05, darkBeamMat, 2);
+
+    // --- FLOOR 2 CEILING + TOWERING 2-STORY THAI GABLE ROOF (ทรงไทยจั่วสูง 2 ชั้น!) ---
+    const upperCeilY = FLOOR2_Y + wallH;
+    const upperCeiling = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.2, 17.2), darkBeamMat);
+    upperCeiling.position.set(0, upperCeilY + 0.08, -4.6);
+    scene.add(upperCeiling);
+
+    // Towering 2nd-story Thai gable roof slopes
+    const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.26, 20.0), roofMat);
+    leftSlope.position.set(-5.6, upperCeilY + 2.3, -3.2);
+    leftSlope.rotation.z = 0.39;
     scene.add(leftSlope);
 
-    const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.25, 19.6), roofMat);
-    rightSlope.position.set(5.6, wallH + 2.35, -3.2);
-    rightSlope.rotation.z = -0.38;
+    const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.26, 20.0), roofMat);
+    rightSlope.position.set(5.6, upperCeilY + 2.3, -3.2);
+    rightSlope.rotation.z = -0.39;
     scene.add(rightSlope);
 
-    // Porch roof & wooden pillars
+    // Front & Back triangular Thai wooden gables (หน้าจั่วไม้สัก)
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-10.2, 0);
+    gableShape.lineTo(10.2, 0);
+    gableShape.lineTo(0, 4.25);
+    gableShape.closePath();
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.24, bevelEnabled: false });
+    const frontGable = new THREE.Mesh(gableGeo, darkBeamMat);
+    frontGable.position.set(0, upperCeilY, 3.28);
+    const backGable = new THREE.Mesh(gableGeo, darkBeamMat);
+    backGable.position.set(0, upperCeilY, -13.3);
+    scene.add(frontGable, backGable);
+
+    // Porch roof & wooden pillars (Floor 1 front porch)
     const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.18, 3.6), roofMat);
     porchRoof.position.set(0, wallH + 0.15, 4.9);
     porchRoof.rotation.x = 0.12;
@@ -314,76 +475,110 @@ export class WorldBuilder {
       scene.add(pillar);
     }
 
-    // Back veranda railings + pillars
+    // Back veranda railings + full 2-story rear pillars
     for (const px of [-9.8, -5, 0, 5, 9.8]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.22, wallH, 0.22), darkBeamMat);
-      pillar.position.set(px, wallH / 2 + 0.08, -13.2);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.22, wallH * 2 + 0.15, 0.22), darkBeamMat);
+      pillar.position.set(px, wallH + 0.15, -13.2);
       scene.add(pillar);
     }
-    addWall(-10, -13.2, 10, -13.2, 0.16, 1.05, darkBeamMat);
-    addWall(-10, -13.2, -10, -9.8, 0.16, 1.05, darkBeamMat);
-    addWall(10, -13.2, 10, -9.8, 0.16, 1.05, darkBeamMat);
+    addWall(-10, -13.2, 10, -13.2, 0.16, 1.05, darkBeamMat, 1);
+    addWall(-10, -13.2, -10, -9.8, 0.16, 1.05, darkBeamMat, 1);
+    addWall(10, -13.2, 10, -9.8, 0.16, 1.05, darkBeamMat, 1);
 
-    // --- OUTER WALLS ---
-    // Front wall (Z = 3.4) with front door opening at X: -0.8 .. 0.8
-    addWall(-10, 3.4, -0.8, 3.4);
-    addWall(0.8, 3.4, 10, 3.4);
-    addDoor('front', 'ประตูหน้าเรือนไม้', -0.78, 3.4, 'x', 1.56, -1);
+    // Floor 2 back balcony railings
+    addWall(-10, -13.2, 10, -13.2, 0.16, 1.1, darkBeamMat, 2);
+    addWall(-10, -13.2, -10, -9.8, 0.16, 1.1, darkBeamMat, 2);
+    addWall(10, -13.2, 10, -9.8, 0.16, 1.1, darkBeamMat, 2);
 
-    // West outer wall (X = -10)
-    addWall(-10, -9.8, -10, 3.4);
-    // East outer wall (X = 10)
-    addWall(10, -9.8, 10, 3.4);
-    // Back outer wall (Z = -9.8) with door to back veranda at X: -0.8 .. 0.8
-    addWall(-10, -9.8, -0.8, -9.8);
-    addWall(0.8, -9.8, 10, -9.8);
-    addDoor('veranda', 'ประตูออกชานหลังบ้าน', -0.78, -9.8, 'x', 1.56, 1);
+    // --- FLOOR 1 OUTER WALLS ---
+    addWall(-10, 3.4, -0.8, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addWall(0.8, 3.4, 10, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addDoor('front', 'ประตูหน้าเรือนไม้', -0.78, 3.4, 'x', 1.56, -1, 1);
 
-    // --- INTERIOR PARTITION WALLS & DOORS ---
+    addWall(-10, -9.8, -10, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addWall(10, -9.8, 10, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addWall(-10, -9.8, -0.8, -9.8, 0.24, wallH, wallWoodMat, 1);
+    addWall(0.8, -9.8, 10, -9.8, 0.24, wallH, wallWoodMat, 1);
+    addDoor('veranda', 'ประตูออกชานหลังบ้าน', -0.78, -9.8, 'x', 1.56, 1, 1);
+
+    // --- FLOOR 1 INTERIOR PARTITION WALLS & DOORS ---
     // Hall <-> Kitchen (X = -4.2, door at Z = -0.8 .. 0.8)
-    addWall(-4.2, -3.2, -4.2, -0.8);
-    addWall(-4.2, 0.8, -4.2, 3.4);
-    addDoor('kitchen', 'ประตูห้องครัวโบราณ', -4.2, 0.78, 'z', 1.56, 1);
+    addWall(-4.2, -3.2, -4.2, -0.8, 0.24, wallH, wallWoodMat, 1);
+    addWall(-4.2, 0.8, -4.2, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addDoor('kitchen', 'ประตูห้องครัวโบราณ', -4.2, 0.78, 'z', 1.56, 1, 1);
 
-    // Hall <-> Storage (X = 4.2, door at Z = -0.8 .. 0.8)
-    addWall(4.2, -3.2, 4.2, -0.8);
-    addWall(4.2, 0.8, 4.2, 3.4);
-    addDoor('storage', 'ประตูห้องเก็บของเก่า', 4.2, 0.78, 'z', 1.56, -1);
+    // Hall <-> Storage (X = 4.2, door shifted cleanly to Z = 1.45 .. 3.00 so staircase has full clearance!)
+    addWall(4.2, -3.2, 4.2, 1.45, 0.24, wallH, wallWoodMat, 1);
+    addWall(4.2, 3.0, 4.2, 3.4, 0.24, wallH, wallWoodMat, 1);
+    addDoor('storage', 'ประตูห้องเก็บของเก่า', 4.2, 3.0, 'z', 1.55, -1, 1);
 
-    // North dividing wall (Z = -3.2) separating Hall/Kitchen/Storage from Shrine & Bedroom
-    // Door to Shrine at X: -3.2 .. -1.65; Door to Bedroom at X: 1.65 .. 3.2
-    addWall(-10, -3.2, -3.2, -3.2);
-    addWall(-1.65, -3.2, 1.65, -3.2);
-    addWall(3.2, -3.2, 10, -3.2);
-    addDoor('shrine', 'ประตูห้องพระเก่า', -3.2, -3.2, 'x', 1.55, -1);
-    addDoor('bedroom', 'ประตูห้องนอนยาย', 1.65, -3.2, 'x', 1.55, -1);
+    // North dividing wall (Z = -3.2): Shrine door at X: -3.2..-1.65; Bedroom door at X: 0.45..2.00 (clear of stairs!)
+    addWall(-10, -3.2, -3.2, -3.2, 0.24, wallH, wallWoodMat, 1);
+    addWall(-1.65, -3.2, 0.45, -3.2, 0.24, wallH, wallWoodMat, 1);
+    addWall(2.0, -3.2, 10, -3.2, 0.24, wallH, wallWoodMat, 1);
+    addDoor('shrine', 'ประตูห้องพระเก่า', -3.2, -3.2, 'x', 1.55, -1, 1);
+    addDoor('bedroom', 'ประตูห้องนอนยาย', 0.45, -3.2, 'x', 1.55, -1, 1);
 
     // Shrine <-> Bedroom divider (X = -0.2, Z = -9.8 .. -3.2)
-    addWall(-0.2, -9.8, -0.2, -3.2);
+    addWall(-0.2, -9.8, -0.2, -3.2, 0.24, wallH, wallWoodMat, 1);
 
-    // --- THAI ATMOSPHERIC DECOR (Yant Cloths, Framed Ancestor Portraits, Altar, Dim Lamps) ---
-    this.addYantBanner(scene, 0, 2.95, 3.55, 0); // Above front entrance!
-    this.addYantBanner(scene, -5.2, 2.3, -9.62, 0); // Inside shrine room
+    // --- FLOOR 2 OUTER WALLS, WINDOWS & 4 HAUNTED UPPER ROOMS ---
+    addWall(-10, 3.4, 10, 3.4, 0.24, wallH, wallWoodMat, 2);   // Front facade Wall (Floor 2)
+    addWall(-10, -9.8, -10, 3.4, 0.24, wallH, wallWoodMat, 2); // West Wall (Floor 2)
+    addWall(10, -9.8, 10, 3.4, 0.24, wallH, wallWoodMat, 2);   // East Wall (Floor 2)
+    // Back Wall (Floor 2) with doorway out to 2nd-story Balcony
+    addWall(-10, -9.8, -0.8, -9.8, 0.24, wallH, wallWoodMat, 2);
+    addWall(0.8, -9.8, 10, -9.8, 0.24, wallH, wallWoodMat, 2);
+    addDoor('upper_balcony', 'ประตูออกระเบียงชั้น 2', -0.78, -9.8, 'x', 1.56, 1, 2);
+
+    // Floor 2 North Divider (Z = -3.2) -> Upper Master Bedroom (W) & Forbidden Attic (E)
+    addWall(-10, -3.2, -3.2, -3.2, 0.24, wallH, wallWoodMat, 2);
+    addWall(-1.65, -3.2, 0.45, -3.2, 0.24, wallH, wallWoodMat, 2);
+    addWall(2.0, -3.2, 10, -3.2, 0.24, wallH, wallWoodMat, 2);
+    addDoor('upper_master', 'ประตูห้องนอนเจ้าเรือน (ชั้น 2)', -3.2, -3.2, 'x', 1.55, -1, 2);
+    addDoor('upper_attic', 'ประตูห้องเก็บของต้องห้าม (ชั้น 2)', 0.45, -3.2, 'x', 1.55, -1, 2);
+    addWall(-0.2, -9.8, -0.2, -3.2, 0.24, wallH, wallWoodMat, 2);
+
+    // Eerie dark front shuttered windows on Floor 2 facade (gives towering Thai haunted house silhouette!)
+    for (const wx of [-6.4, 0, 6.4]) {
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.55, 0.3), darkBeamMat);
+      winFrame.position.set(wx, FLOOR2_Y + 1.65, 3.42);
+      const winPane = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.18, 1.3),
+        new THREE.MeshBasicMaterial({ color: 0x090b10 })
+      );
+      winPane.position.set(wx, FLOOR2_Y + 1.65, 3.58);
+      scene.add(winFrame, winPane);
+    }
+
+    // --- THAI ATMOSPHERIC DECOR (Floor 1 + Floor 2 Yant Cloths, Portraits, Altar, Dim Bulbs) ---
+    this.addYantBanner(scene, 0, 2.95, 3.55, 0); // Above front entrance
+    this.addYantBanner(scene, -5.2, 2.3, -9.62, 0); // Floor 1 shrine room
+    this.addYantBanner(scene, 0, FLOOR2_Y + 2.3, 3.22, Math.PI); // Floor 2 hall front wall
     this.addOldPortrait(scene, -4.02, 2.0, -1.6, Math.PI / 2, 'assets/textures/portrait_grandma.jpg');
     this.addOldPortrait(scene, 4.02, 2.0, -1.6, -Math.PI / 2, 'assets/textures/portrait_patriarch.jpg');
-    this.addOldPortrait(scene, 7.6, 2.15, -9.62, 0, 'assets/textures/portrait_grandma.jpg'); // Above Grandma's bed!
+    this.addOldPortrait(scene, 7.6, 2.15, -9.62, 0, 'assets/textures/portrait_grandma.jpg');
+    this.addOldPortrait(scene, -5.0, FLOOR2_Y + 2.05, -9.62, 0, 'assets/textures/portrait_patriarch.jpg'); // Floor 2 master bedroom!
+    this.addOldPortrait(scene, 5.2, FLOOR2_Y + 2.05, -9.62, 0, 'assets/textures/portrait_grandma.jpg'); // Floor 2 attic!
     this.addThaiAltar(scene, -6.5, -8.5);
 
-    // Dim eerie interior warm lamps (flicker during ghost events/hunts!)
+    // Very dim dying interior tungsten bulbs (so lantern is essential & darkness feels terrifying!)
     const lampSpecs: [number, number, number, number][] = [
       [0, 3.1, 4.7, 0xffaa55], // Porch lamp
-      [0, 3.1, 0.2, 0xd88e42], // Main hall
-      [-6.5, 2.6, -7.5, 0xff6b35], // Shrine amber candle glow
-      [5.5, 3.0, -6.5, 0xc99156], // Bedroom dim bulb
+      [0, 3.1, 0.2, 0xd88e42], // Floor 1 Main hall
+      [-6.5, 2.6, -7.5, 0xff6b35], // Floor 1 Shrine candle glow
+      [5.5, 3.0, -6.5, 0xc99156], // Floor 1 Bedroom dim bulb
+      [-0.8, FLOOR2_Y + 3.05, 0.2, 0xc77d38], // Floor 2 Upper Hall dim bulb
+      [-5.1, FLOOR2_Y + 3.05, -6.5, 0xba6e34], // Floor 2 Master Bedroom dim bulb
     ];
     for (const [lx, ly, lz, color] of lampSpecs) {
-      const pl = new THREE.PointLight(color, 1.15, 9.5, 1.8);
+      const pl = new THREE.PointLight(color, 0.34, 8.2, 1.85);
       pl.position.set(lx, ly, lz);
       scene.add(pl);
       houseLights.push(pl);
 
       const bulb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.08, 8, 8),
+        new THREE.SphereGeometry(0.065, 8, 8),
         new THREE.MeshBasicMaterial({ color })
       );
       bulb.position.set(lx, ly + 0.08, lz);
@@ -462,8 +657,8 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/pho_khru.glb', 1.74),
       this.loadNormalized('assets/models/ruesi_head.glb', 0.56),
       this.loadNormalized('assets/models/pedestal_tray.glb', 0.26),
-      this.loadNormalized('assets/models/thai_garland.glb', 0.22),
-      this.loadNormalized('assets/models/flower_decor.glb', 0.72),
+      this.loadNormalized('assets/models/thai_garland.glb', 0.075),
+      this.loadNormalized('assets/models/flower_decor.glb', 0.55),
       this.loadNormalized('assets/models/holy_bowl.glb', 0.2),
       this.loadNormalized('assets/models/hand_mirror.glb', 0.3),
       this.loadNormalized('assets/models/powder_sack.glb', 0.24),
@@ -764,11 +959,12 @@ export class WorldBuilder {
       vintageRadioModel
     );
 
-    // 7. Antique Wooden Wardrobes (ตู้เสื้อผ้าไม้โบราณสำหรับเข้าไปหลบตอนผีออกล่า!)
+    // 7. Antique Wooden Wardrobes (Floor 1 + Floor 2 hiding spots for escaping Hunts!)
     const wardrobeSpecs: {
       id: string;
       label: string;
       roomId: RoomId;
+      floor: 1 | 2;
       x: number;
       z: number;
       rotY: number;
@@ -782,9 +978,10 @@ export class WorldBuilder {
         id: 'wardrobe_bedroom',
         label: 'ตู้เสื้อผ้าโบราณ (ห้องนอนยาย)',
         roomId: 'bedroom',
+        floor: 1,
         x: 0.45,
         z: -6.4,
-        rotY: -Math.PI / 2, // Front faces East (+X) into bedroom
+        rotY: -Math.PI / 2,
         hidePos: new THREE.Vector3(0.56, 1.55, -6.4),
         exitPos: new THREE.Vector3(1.52, 1.65, -6.4),
         hideYaw: -Math.PI / 2,
@@ -795,29 +992,59 @@ export class WorldBuilder {
         id: 'wardrobe_storage',
         label: 'ตู้เสื้อผ้าโบราณ (ห้องเก็บของ)',
         roomId: 'storage',
-        x: 5.6,
+        floor: 1,
+        x: 7.4,
         z: 2.74,
-        rotY: 0, // Front faces North (-Z) into storage room
-        hidePos: new THREE.Vector3(5.6, 1.55, 2.62),
-        exitPos: new THREE.Vector3(5.6, 1.65, 1.66),
+        rotY: 0,
+        hidePos: new THREE.Vector3(7.4, 1.55, 2.62),
+        exitPos: new THREE.Vector3(7.4, 1.65, 1.66),
         hideYaw: 0,
         halfX: 0.66,
         halfZ: 0.48,
       },
+      {
+        id: 'wardrobe_upper_master',
+        label: 'ตู้เสื้อผ้าโบราณ (ห้องนอนเจ้าเรือน ชั้น 2)',
+        roomId: 'upper_master',
+        floor: 2,
+        x: -9.35,
+        z: -6.2,
+        rotY: -Math.PI / 2,
+        hidePos: new THREE.Vector3(-9.2, FLOOR2_Y + 1.48, -6.2),
+        exitPos: new THREE.Vector3(-8.2, FLOOR2_Y + 1.57, -6.2),
+        hideYaw: -Math.PI / 2,
+        halfX: 0.48,
+        halfZ: 0.66,
+      },
+      {
+        id: 'wardrobe_upper_attic',
+        label: 'ตู้เสื้อผ้าโบราณ (ห้องเก็บของต้องห้าม ชั้น 2)',
+        roomId: 'upper_attic',
+        floor: 2,
+        x: 9.35,
+        z: -6.0,
+        rotY: Math.PI / 2,
+        hidePos: new THREE.Vector3(9.2, FLOOR2_Y + 1.48, -6.0),
+        exitPos: new THREE.Vector3(8.2, FLOOR2_Y + 1.57, -6.0),
+        hideYaw: Math.PI / 2,
+        halfX: 0.48,
+        halfZ: 0.66,
+      },
     ];
 
     for (const ws of wardrobeSpecs) {
+      const baseY = ws.floor === 2 ? FLOOR2_Y : 0.08;
       let mesh: THREE.Object3D;
       if (wardrobeModel) {
         mesh = wardrobeModel.clone();
-        mesh.position.set(ws.x, 0.08, ws.z);
+        mesh.position.set(ws.x, baseY, ws.z);
         mesh.rotation.y = ws.rotY;
       } else {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(1.2, 2.2, 0.85),
           new THREE.MeshStandardMaterial({ color: 0x3a2315, roughness: 0.85 })
         );
-        mesh.position.set(ws.x, 1.18, ws.z);
+        mesh.position.set(ws.x, baseY + 1.1, ws.z);
         mesh.rotation.y = ws.rotY;
       }
       mesh.traverse((c) => {
@@ -831,6 +1058,7 @@ export class WorldBuilder {
         maxX: ws.x + ws.halfX,
         minZ: ws.z - ws.halfZ,
         maxZ: ws.z + ws.halfZ,
+        floor: ws.floor,
       });
       wardrobes.push({
         id: ws.id,
@@ -843,21 +1071,61 @@ export class WorldBuilder {
       });
     }
 
-    // 8. Real Old Dirty Bed in Grandma's Bedroom & Antique Wooden Chests in Storage Room
+    // 8. Floor 1 + Floor 2 Haunted Antique Furniture
     this.addOldBed(scene, 7.6, -7.8, colliders, oldBedModel);
     this.addStorageCrates(scene, 8.2, -1.8, colliders, poltergeistProps, antiqueChestModel);
 
-    // 9. Atmospheric Weather: Outdoor Rain Drizzle, Banana-Grove Fireflies & Periodic Lightning!
-    const lightningLight = new THREE.DirectionalLight(0xcce2ff, 0);
+    if (oldBedModel) {
+      const upperBed = oldBedModel.clone();
+      upperBed.position.set(-5.2, FLOOR2_Y, -7.8);
+      upperBed.rotation.y = Math.PI;
+      scene.add(upperBed);
+      colliders.push({ minX: -6.4, maxX: -4.0, minZ: -9.1, maxZ: -6.5, floor: 2 });
+    }
+    if (woodenTableModel) {
+      const upperTable = woodenTableModel.clone();
+      upperTable.position.set(-5.5, FLOOR2_Y, 0.6);
+      scene.add(upperTable);
+      colliders.push({ minX: -6.4, maxX: -4.6, minZ: -0.1, maxZ: 1.3, floor: 2 });
+    }
+    if (antiqueChestModel) {
+      for (const [cx, cz, ry] of [
+        [3.6, -8.2, 0.2],
+        [6.4, -8.0, -0.45],
+        [7.2, 1.4, 0.8],
+      ]) {
+        const ch = antiqueChestModel.clone();
+        ch.position.set(cx, FLOOR2_Y, cz);
+        ch.rotation.y = ry;
+        scene.add(ch);
+        poltergeistProps.push(ch);
+      }
+    }
+    if (rockingModel) {
+      const upperRock = rockingModel.clone();
+      upperRock.position.set(-2.4, FLOOR2_Y, -5.2);
+      upperRock.rotation.y = 0.7;
+      scene.add(upperRock);
+      poltergeistProps.push(upperRock);
+    }
+    if (thaiDollModel) {
+      const atticDoll = thaiDollModel.clone();
+      atticDoll.position.set(5.4, FLOOR2_Y, -7.4);
+      atticDoll.rotation.y = -0.35;
+      scene.add(atticDoll);
+      poltergeistProps.push(atticDoll);
+    }
+
+    // 9. Atmospheric Weather: Outdoor Rain Drizzle, Banana-Grove Fireflies & Periodic Cold Lightning!
+    const lightningLight = new THREE.DirectionalLight(0xdbeaff, 0);
     lightningLight.position.set(16, 26, 12);
     scene.add(lightningLight);
 
-    const rainCount = 420;
+    const rainCount = 300;
     const rainPositions = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i++) {
       let rx = (Math.random() - 0.5) * 40;
       let rz = (Math.random() - 0.5) * 38;
-      // Keep raindrops outside the roofed wooden house footprint so rain never leaks through ceiling!
       if (rx > -10.4 && rx < 10.4 && rz > -10.2 && rz < 3.7) {
         rz = rz < -3 ? -10.8 - Math.random() * 6 : 4.2 + Math.random() * 12;
       }
@@ -871,13 +1139,13 @@ export class WorldBuilder {
       color: 0xaac4de,
       size: 0.085,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.42,
       depthWrite: false,
     });
     const rainParticles = new THREE.Points(rainGeo, rainMat);
     scene.add(rainParticles);
 
-    const fireflyCount = 44;
+    const fireflyCount = 34;
     const ffPositions = new Float32Array(fireflyCount * 3);
     for (let i = 0; i < fireflyCount; i++) {
       let fx = (Math.random() - 0.5) * 30;
@@ -895,7 +1163,7 @@ export class WorldBuilder {
       color: 0xd9ff73,
       size: 0.14,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.75,
       depthWrite: false,
     });
     const fireflyParticles = new THREE.Points(ffGeo, ffMat);
@@ -939,20 +1207,6 @@ export class WorldBuilder {
       deliaModel,
       theoModel,
       noraModel,
-    });
-
-    // Enable dynamic shadows on house surfaces & furniture so lantern casts spooky moving shadows!
-    scene.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (!m.isMesh || !m.geometry) return;
-      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-      if (!mat || (mat as THREE.Material).transparent) return;
-      m.receiveShadow = true;
-      // Only cast shadows from indoor structures, doors, furniture & characters (skip huge ground plane)
-      const isGround = m.geometry.type === 'PlaneGeometry' && m.position.y < 0.05;
-      if (!isGround) {
-        m.castShadow = true;
-      }
     });
 
     // Environmental ghost traces group (dark/bloody smudged handprints on walls & doors!)
@@ -1099,13 +1353,10 @@ export class WorldBuilder {
     templeRunner.position.set(0, 0.092, 0.2);
     templeGroup.add(templeRunner);
 
-    if (flowerDecorModel) {
-      for (const [fx, fz] of [[-1.9, 2.9], [0, 2.9], [1.9, 2.9], [0, -2.7]]) {
-        const fl = flowerDecorModel.clone();
-        fl.position.set(fx, 2.85, fz);
-        fl.scale.multiplyScalar(1.25);
-        templeGroup.add(fl);
-      }
+    for (const [fx, fz] of [[-1.95, 2.85], [1.95, 2.85], [0, -2.65]]) {
+      const drape = this.createMarigoldDrape(2.2);
+      drape.position.set(fx, 3.25, fz);
+      templeGroup.add(drape);
     }
 
     // 3. ห้องเก็บโลง & เครื่องสังฆทาน (West wing — 3 weathered Thai teak funeral coffins!)
@@ -1204,18 +1455,6 @@ export class WorldBuilder {
       templeGroup.add(chedi);
     }
 
-    // Enable shadow casting/receiving on Temple props too!
-    templeGroup.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (m.isMesh && m.geometry) {
-        const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-        if (mat && !(mat as THREE.Material).transparent) {
-          m.receiveShadow = true;
-          m.castShadow = true;
-        }
-      }
-    });
-
     const houseDoorLabels: Record<string, string> = {};
     for (const d of doors) {
       houseDoorLabels[d.id] = d.label;
@@ -1227,17 +1466,41 @@ export class WorldBuilder {
       shrine: 'ประตูโบสถ์เก่า',
       bedroom: 'ประตูลานเมรุ',
       veranda: 'ประตูสู่ป่าช้าหลังเมรุ',
+      upper_master: 'ประตูกุฏิเจ้าอาวาส (ชั้น 2)',
+      upper_attic: 'ประตูห้องเก็บอัฐิ (ชั้น 2)',
+      upper_balcony: 'ประตูระเบียงหอระฆัง (ชั้น 2)',
     };
 
     const setActiveMap = (mapId: MapId): void => {
       const isTemple = mapId === 'temple';
       templeGroup.visible = isTemple;
       if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.setHex(isTemple ? 0x0b0810 : 0x080b10);
+        scene.fog.color.setHex(isTemple ? 0x09060d : 0x06090e);
       }
       for (const d of doors) {
         d.label = isTemple ? templeDoorLabels[d.id] ?? houseDoorLabels[d.id] : houseDoorLabels[d.id];
       }
+    };
+
+    const houseZoneLights: THREE.PointLight[] = [
+      ...houseLights,
+      spiritLamp,
+      campLamp,
+      ghostJarLight,
+      archLight,
+      crematoriumLight,
+    ];
+    if (altarUnderLight) houseZoneLights.push(altarUnderLight);
+
+    const setZoneLighting = (inHub: boolean): void => {
+      for (const l of tamnak.tamnakLights) {
+        l.visible = inHub;
+      }
+      for (const l of houseZoneLights) {
+        l.visible = !inHub;
+      }
+      hemi.intensity = inHub ? 0.55 : 0.26;
+      moon.intensity = inHub ? 0.2 : 0.48;
     };
 
     return {
@@ -1273,6 +1536,7 @@ export class WorldBuilder {
       friendModelTemplates: [deliaModel, theoModel, noraModel],
       templeGroup,
       crematoriumLight,
+      setZoneLighting,
       setActiveMap,
       ...tamnak,
     };
@@ -1316,6 +1580,7 @@ export class WorldBuilder {
     tamnakDepartPos: THREE.Vector3;
     tamnakMonkPos: THREE.Vector3;
     tamnakFriends: NpcFriend[];
+    tamnakLights: THREE.PointLight[];
   } {
     const ox = 60;
     const oz = 0;
@@ -1388,7 +1653,7 @@ export class WorldBuilder {
       tamnakGroup.add(beam);
     }
 
-    // Warm, cozy candlelit Tamnak lighting (inviting safe-house contrast to haunted house!)
+    // Warm, cozy candlelit Tamnak lighting (culled automatically when leaving Tamnak!)
     const mainWarm = new THREE.PointLight(0xffbd6b, 5.2, 18, 1.2);
     mainWarm.position.set(0, 3.1, 0.4);
     tamnakGroup.add(mainWarm);
@@ -1408,20 +1673,18 @@ export class WorldBuilder {
     const doorLamp = new THREE.PointLight(0xffbe6b, 3.2, 8, 1.25);
     doorLamp.position.set(0, 2.65, 3.6);
     tamnakGroup.add(doorLamp);
+    const tamnakLights = [mainWarm, altarGlow, boardLamp, eastLamp, doorLamp];
 
-    // Marigold Flower Drapes (พวงดอกดาวเรืองห้อยคาน) overhead!
-    if (models.flowerDecorModel) {
-      for (const [fx, fz] of [
-        [-2.2, -2.35],
-        [0, -2.35],
-        [2.2, -2.35],
-        [0, 2.8],
-      ]) {
-        const fl = models.flowerDecorModel.clone();
-        fl.position.set(fx, 2.68, fz);
-        fl.scale.multiplyScalar(1.35);
-        tamnakGroup.add(fl);
-      }
+    // Smooth lush 3D Thai Marigold & Jasmine Garlands (พวงมาลัยดอกดาวเรืองร้อยอุบะห้อยคาน)
+    for (const [fx, fz] of [
+      [-2.35, -2.35],
+      [0, -2.35],
+      [2.35, -2.35],
+      [0, 2.8],
+    ]) {
+      const drape = this.createMarigoldDrape(2.25);
+      drape.position.set(fx, 3.38, fz);
+      tamnakGroup.add(drape);
     }
 
     // --- STATION 1 (NORTH): หิ้งเศียรพระฤาษี & พ่อครู & โต๊ะขันครูเช่าบูชาของขลัง ---
@@ -1872,7 +2135,55 @@ export class WorldBuilder {
       tamnakDepartPos: new THREE.Vector3(ox, 1.4, oz + 4.15),
       tamnakMonkPos,
       tamnakFriends,
+      tamnakLights,
     };
+  }
+
+  private createMarigoldDrape(spanWidth: number): THREE.Group {
+    const group = new THREE.Group();
+    const marigoldMat = new THREE.MeshStandardMaterial({ color: 0xf09c1e, roughness: 0.78 });
+    const deepOrangeMat = new THREE.MeshStandardMaterial({ color: 0xd96b14, roughness: 0.8 });
+    const jasmineMat = new THREE.MeshStandardMaterial({ color: 0xf7f2e4, roughness: 0.72 });
+    const redRoseMat = new THREE.MeshStandardMaterial({ color: 0xb01e1c, roughness: 0.75 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2a5c28, roughness: 0.85 });
+
+    const beadGeo = new THREE.DodecahedronGeometry(0.058, 0);
+    const smallGeo = new THREE.DodecahedronGeometry(0.042, 0);
+    const steps = 16;
+
+    // Graceful catenary garland swag (พวงดอกดาวเรือง + มะลิร้อยสลับโค้งสวย)
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = (t - 0.5) * spanWidth;
+      const sag = Math.sin(t * Math.PI) * 0.42;
+      const isWhite = i % 4 === 0;
+      const mat = isWhite ? jasmineMat : i % 2 === 0 ? marigoldMat : deepOrangeMat;
+      const bead = new THREE.Mesh(isWhite ? smallGeo : beadGeo, mat);
+      bead.position.set(x, -sag, 0);
+      bead.rotation.set(i * 0.4, i * 0.7, 0);
+      group.add(bead);
+    }
+
+    // Hanging Thai Uba tassels (อุบะพวงมาลัยดอกดาวเรือง-รัก-กุหลาบ) at ends and center!
+    for (const tx of [-spanWidth * 0.48, 0, spanWidth * 0.48]) {
+      const baseSag = tx === 0 ? 0.44 : 0.04;
+      const tasselCount = tx === 0 ? 5 : 4;
+      for (let k = 0; k < tasselCount; k++) {
+        const mat =
+          k === tasselCount - 1
+            ? redRoseMat
+            : k === 0
+              ? leafMat
+              : k % 2 === 1
+                ? jasmineMat
+                : marigoldMat;
+        const b = new THREE.Mesh(k === tasselCount - 1 ? beadGeo : smallGeo, mat);
+        b.position.set(tx, -(baseSag + k * 0.088), 0);
+        group.add(b);
+      }
+    }
+
+    return group;
   }
 
   private buildMonkGuideNPC(

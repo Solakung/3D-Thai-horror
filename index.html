@@ -59,51 +59,45 @@
       </div>
     </section>
 
-    <!-- Main Game Menu Screen (Solo / Multiplayer Co-op -> enters 3D Tamnak Pho Khru Lobby) -->
+    <!-- Main Game Menu Screen (Full-bleed Thai Horror Title Screen over live 3D 2-Story Haunted House!) -->
     <section id="main-menu-screen" class="screen-overlay hidden">
-      <img src="assets/textures/lobby_cover.jpg" alt="" class="title-bg-art" />
-      <div class="main-menu-shell">
-        <div class="main-menu-header">
-          <p class="title-eyebrow">บันทึกคืนวันโกน • ล่าท้าผีไทย 3D</p>
-          <h1 class="game-title main-menu-title">เรือนอาถรรพ์</h1>
-          <p class="main-menu-tagline">
-            พึ่งของขลังและพิธีกรรมความเชื่อไทย สืบหาชนิดดวงวิญญาณในเรือนร้างและศาลาวัดเก่า
+      <div class="horror-grain" aria-hidden="true"></div>
+      <div class="main-menu-topbar">
+        <input
+          type="text"
+          id="menu-player-name"
+          class="menu-ghost-input"
+          maxlength="20"
+          placeholder="ชื่อนักล่าท้าผี..."
+          value="ผู้ล่าท้าผี #1"
+        />
+        <span class="menu-tag gold" id="menu-stat-coins">🐚 60 เบี้ยแก้</span>
+        <span class="menu-tag" id="menu-stat-bestiary">📖 0/6 ตน</span>
+      </div>
+
+      <div class="main-menu-rail">
+        <div class="main-menu-brand">
+          <p class="horror-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้าง 2 ชั้น &amp; ศาลาวัดเก่า</p>
+          <h1 class="horror-title">เรือนอาถรรพ์</h1>
+          <p class="horror-sub">
+            ก้าวขึ้นสู่เรือนไม้โบราณในความมืด พึ่งเพียงของขลังและพิธีกรรมเพื่อเอาชีวิตรอด
           </p>
         </div>
 
-        <div class="main-menu-profile-bar">
-          <input
-            type="text"
-            id="menu-player-name"
-            class="lobby-name-input menu-name-input"
-            maxlength="20"
-            placeholder="ชื่อนักล่าท้าผี..."
-            value="ผู้ล่าท้าผี #1"
-          />
-          <span class="menu-pill gold" id="menu-stat-coins">🐚 60 เบี้ยแก้</span>
-          <span class="menu-pill" id="menu-stat-bestiary">📖 0/6 ตน</span>
-        </div>
-
-        <div class="main-menu-modes">
-          <button id="btn-menu-solo" class="menu-mode-btn primary" type="button">
-            <span class="menu-mode-icon">🕯️</span>
-            <span class="menu-mode-text">
-              <strong>เล่นคนเดียว</strong>
-              <small>เข้าตำหนักพ่อครูเตรียมของขลัง แล้วออกสืบสวนเดี่ยว</small>
-            </span>
+        <nav class="horror-menu-list" aria-label="เมนูหลัก">
+          <button id="btn-menu-solo" class="horror-menu-item primary" type="button">
+            <span class="hm-label">เล่นคนเดียว</span>
+            <span class="hm-hint">เข้าตำหนักพ่อครูเตรียมของขลัง แล้วออกล่าเดี่ยว</span>
           </button>
 
-          <button id="btn-menu-coop-toggle" class="menu-mode-btn coop" type="button">
-            <span class="menu-mode-icon">🌐</span>
-            <span class="menu-mode-text">
-              <strong>เล่นหลายคน (Co-op สูงสุด 4 คน)</strong>
-              <small>สร้างห้องหรือใส่รหัสเพื่อน เพื่อนัดเจอกันในตำหนักพ่อครู</small>
-            </span>
+          <button id="btn-menu-coop-toggle" class="horror-menu-item" type="button">
+            <span class="hm-label">เล่นหลายคน</span>
+            <span class="hm-hint">Co-op สูงสุด 4 คน • นัดรวมตัวในตำหนักพ่อครูพร้อมไมค์ 3D</span>
           </button>
 
           <div id="menu-coop-drawer" class="menu-coop-drawer hidden">
-            <button id="btn-menu-coop-host" class="coop-btn primary menu-coop-host-btn" type="button">
-              ✨ สร้างห้องใหม่ &amp; เข้าตำหนักพ่อครูรอเพื่อน
+            <button id="btn-menu-coop-host" class="horror-sub-btn primary" type="button">
+              สร้างห้องใหม่ &amp; เข้าตำหนักรอเพื่อน
             </button>
             <div class="menu-coop-join-row">
               <input
@@ -114,20 +108,26 @@
                 placeholder="รหัส 5 ตัว"
                 autocomplete="off"
               />
-              <button id="btn-menu-coop-join" class="coop-btn" type="button">🚪 เข้าร่วมห้องเพื่อน</button>
+              <button id="btn-menu-coop-join" class="horror-sub-btn" type="button">เข้าร่วมห้อง</button>
             </div>
             <div id="menu-coop-status" class="coop-status-line">
-              สร้างห้องแล้วส่งลิงก์ให้เพื่อนคลิกเข้าตำหนักพร้อมกันได้เลย
+              สร้างห้องแล้วส่งลิงก์ให้เพื่อนคลิกเข้าตำหนักพร้อมกันได้ทันที
             </div>
           </div>
-        </div>
 
-        <div class="main-menu-secondary">
-          <button id="btn-menu-tutorial" class="btn-secondary" type="button">🙏 ฝึกกับหลวงพี่</button>
-          <button id="btn-menu-bestiary" class="btn-ghost" type="button">📖 ทำเนียบผี</button>
-          <button id="btn-menu-guide" class="btn-ghost" type="button">📜 คู่มือการเล่น</button>
-          <button id="btn-menu-settings" class="btn-ghost" type="button">⚙ ตั้งค่า</button>
-        </div>
+          <button id="btn-menu-tutorial" class="horror-menu-item" type="button">
+            <span class="hm-label">ฝึกทำพิธีกับหลวงพี่</span>
+            <span class="hm-hint">เรียนรู้การใช้ของขลังและการซ่อนตัวทีละขั้น</span>
+          </button>
+
+          <div class="horror-menu-divider"></div>
+
+          <div class="horror-menu-footer-links">
+            <button id="btn-menu-bestiary" class="horror-link-btn" type="button">สมุดทำเนียบผี</button>
+            <button id="btn-menu-guide" class="horror-link-btn" type="button">คู่มือการเล่น</button>
+            <button id="btn-menu-settings" class="horror-link-btn" type="button">ตั้งค่า</button>
+          </div>
+        </nav>
       </div>
     </section>
 

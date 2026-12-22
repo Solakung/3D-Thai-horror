@@ -110,6 +110,7 @@ export class GameEngine {
 
   // Player state (Local player #1, ready for up to 4 players in GameState)
   private playerPos = new THREE.Vector3(0, 1.65, 13.8);
+  private playerFloorBase = 0;
   private yaw = 0;
   private pitch = 0;
   private sanity = 100;
@@ -657,188 +658,210 @@ export class GameEngine {
     const activeMap: MapId = tutorialMode
       ? 'house'
       : coopOpts?.forcedMapId ?? this.profileMgr.profile.selectedMap;
-    this.applyActiveMap(activeMap);
     const mapDef = getMapById(activeMap);
 
-    const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
-    const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
-    const charms = this.profileMgr.getCharmModifiers();
-    const stash =
-      enterPlaying && !tutorialMode
-        ? this.profileMgr.consumeStashForRun()
-        : {
-            extraIncense: 0,
-            extraHolyWater: 0,
-            extraPowder: 0,
-            extraYant: 0,
-            holyElixir: 0,
-            blessedOil: 0,
-          };
-
-    this.isTutorial = tutorialMode;
-    this.hubModalOpen = false;
-    this.isSpectator = false;
-    this.coldBreathNoticed = false;
-    this.latestRemoteGhost = null;
-    this.fallenBodiesGroup.clear();
-    this.tutorialStep = 0;
-    this.tutorialMirrorTimer = 0;
-    this.elixirLeft = tutorialMode ? 0 : stash.holyElixir;
-    this.takrutActive = !tutorialMode && charms.hasTakrut;
-    this.world.tamnakGroup.visible = false;
-    this.world.clearTraces();
-
-    this.state = this.createInitialState();
-    if (tutorialMode) {
-      this.state.ghostId = 'nang_tani';
-    } else if (coopOpts?.forcedGhostId) {
-      this.state.ghostId = coopOpts.forcedGhostId;
-    }
-    this.state.players.local.name = this.profileMgr.profile.playerName;
-    const slotOffset = this.net.isConnected() ? (this.net.players.get(this.net.localId)?.slotIndex ?? 0) * 1.15 - 1.5 : 0;
-    this.playerPos.set(slotOffset, 1.65, 13.8);
-    this.yaw = 0;
-    this.pitch = 0;
-    this.camera.fov = 70;
-    this.camera.updateProjectionMatrix();
-    this.sanity = tutorialMode ? 100 : diff.startSanity;
-    this.playerRoom = 'yard';
-    this.mirrorHeldRight = false;
-    this.mirrorToggleTool = false;
-    this.mobileMirrorActive = false;
-    this.isBetweenLegs = false;
-    this.legsRoll = 0;
-    this.isFainting = false;
-    this.faintTimer = 0;
-    this.isJumpscaring = false;
-    this.jumpscareTimer = 0;
-    this.jumpscareFallPlayed = false;
-    this.lowSanityWarned = false;
-    this.panicBreathCooldown = 0;
-    this.spiritPrayLeft = tutorialMode ? 5 : diff.spiritPrays + loadout.extraSpiritPrays;
-    this.prayedBeforeEntering = false;
-    this.enteredHouseOnce = false;
-    this.blessingTimer = 0;
-    this.disrespectedShrine = false;
-    this.ouijaUses = 0;
-    this.ouijaBroken = false;
-    this.ouijaBusy = false;
-    this.ghostJarSealed = false;
-    this.buddhaPrayed = false;
-    this.altarCandlesSnuffed = false;
-    this.hidingWardrobe = null;
-    this.isSprinting = false;
-    this.tools.handGroup.visible = true;
-    this.tools.leftHandGroup.visible = true;
-    this.elBtnMobileMirror.classList.remove('active');
-    this.elBtnMobileLegs.classList.remove('active');
-    this.elPanicOverlay.classList.remove('active');
-    this.elColdOverlay.classList.remove('active');
-    this.elSpectatorBanner.classList.add('hidden');
-    this.elFaintOverlay.classList.remove('active');
-    this.elJumpscareOverlay.classList.remove('active');
-    this.elWardrobeOverlay.classList.remove('active');
-    this.elTutorialBanner.classList.toggle('hidden', !tutorialMode);
-    this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
-    this.elOuijaTrembleWarn.classList.add('hidden');
-    this.elOuijaCup.style.left = '50%';
-    this.elOuijaCup.style.top = '50%';
-    this.resetTouchState();
-
-    // Reset props & doors for a fresh night
-    this.world.ouijaCup.visible = true;
-    this.world.ouijaCup.rotation.set(Math.PI, 0, 0);
-    this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
-    this.world.ghostJarLight.color.setHex(0xd93a26);
-    this.world.ghostJarLight.intensity = 1.1;
-    if (this.world.altarUnderLight) this.world.altarUnderLight.intensity = 1.35;
-    if (this.world.ghostJar) this.world.ghostJar.rotation.z = 0;
-    this.world.radioOn = false;
-    this.world.radioLight.intensity = 0;
-    this.world.creepyDoll.rotation.y = 0;
-    for (const d of this.world.doors) {
-      d.isOpen = false;
-      d.lockedForHunt = false;
-      d.currentAngle = d.closedAngle;
-      d.pivot.rotation.y = d.closedAngle;
-    }
-
-    // Show & place Luang Phi 3D Monk Guide only in Tutorial Mode
-    this.world.monkGuide.visible = tutorialMode;
-    if (tutorialMode) {
-      const startPos = TUTORIAL_STEPS[0].monkPos;
-      this.world.monkGuide.position.set(startPos[0], startPos[1], startPos[2]);
-      this.setTutorialStep(0);
-    }
-
-    this.applySettings();
-
-    this.tools.resetAll(
-      tutorialMode
-        ? { extraIncense: 2, extraHolyWater: 1, extraYant: 1, evidenceSpeedMult: 3.2 }
-        : {
-            extraIncense: loadout.extraIncense + charms.bonusIncense + stash.extraIncense,
-            extraHolyWater: loadout.extraHolyWater + charms.bonusHolyWater + stash.extraHolyWater,
-            extraPowder: stash.extraPowder,
-            extraYant: loadout.extraYant + charms.bonusYant + stash.extraYant,
-            evidenceSpeedMult: loadout.evidenceSpeedMult * charms.evidenceSpeedMult,
-            blessedOil: stash.blessedOil > 0,
-          }
-    );
-    this.ghostCtrl.tutorialSafeMode = tutorialMode;
-    this.ghostCtrl.configureRun(
-      diff.huntDurationSec,
-      diff.huntSpeedMult,
-      tutorialMode ? 2.6 : loadout.mirrorSpeedMult * charms.mirrorSpeedMult
-    );
-    const ghostDef = getGhostById(this.state.ghostId);
-    const fixedRoom = tutorialMode
-      ? HAUNTABLE_ROOMS.find((r) => r.id === 'hall')
-      : coopOpts?.forcedRoomId
-        ? HAUNTABLE_ROOMS.find((r) => r.id === coopOpts.forcedRoomId)
-        : undefined;
-    await this.ghostCtrl.spawnForNight(ghostDef, fixedRoom);
-    this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
-
-    // Broadcast shared night seed (same ghost + haunted room + difficulty + map) to all Co-op teammates!
-    if (enterPlaying && !tutorialMode && !coopOpts?.skipBroadcast && this.net.isHost()) {
-      this.net.sendStartNight(
-        this.state.ghostId,
-        this.ghostCtrl.hauntedRoom.id,
-        this.profileMgr.profile.difficulty,
-        activeMap
+    // Show atmospheric loading curtain when launching a hunt so GLB & shader prep never feels frozen!
+    if (enterPlaying) {
+      this.elBootLoadingStatus.textContent = tutorialMode
+        ? 'กำลังเดินทางตามหลวงพี่สู่เรือนอาถรรพ์ 2 ชั้น...'
+        : `กำลังเข้าสู่${mapDef.name} (2 ชั้น)... ระวังเสียงฝีเท้าบนชั้นสอง`;
+      this.elBootLoader.classList.remove('hidden');
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       );
     }
 
-    this.elHuntOverlay.classList.remove('active');
-    this.elMirrorOverlay.classList.remove('active');
-    this.elRoomName.textContent = getRoomAt(0, 13.8).name;
-    this.elRoomDot.classList.remove('danger');
-    this.updateHotbarUI();
-    this.renderJournalUI();
-    this.renderEventLog();
+    try {
+      this.applyActiveMap(activeMap);
 
-    if (enterPlaying) {
-      this.setPhase('playing');
-      this.updateCharmHud();
-      this.renderLobbyUI();
-      this.lockPointer();
+      const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
+      const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
+      const charms = this.profileMgr.getCharmModifiers();
+      const stash =
+        enterPlaying && !tutorialMode
+          ? this.profileMgr.consumeStashForRun()
+          : {
+              extraIncense: 0,
+              extraHolyWater: 0,
+              extraPowder: 0,
+              extraYant: 0,
+              holyElixir: 0,
+              blessedOil: 0,
+            };
+
+      this.isTutorial = tutorialMode;
+      this.hubModalOpen = false;
+      this.isSpectator = false;
+      this.coldBreathNoticed = false;
+      this.latestRemoteGhost = null;
+      this.fallenBodiesGroup.clear();
+      this.tutorialStep = 0;
+      this.tutorialMirrorTimer = 0;
+      this.elixirLeft = tutorialMode ? 0 : stash.holyElixir;
+      this.takrutActive = !tutorialMode && charms.hasTakrut;
+      this.world.tamnakGroup.visible = false;
+      this.world.setZoneLighting(false);
+      this.world.clearTraces();
+
+      this.state = this.createInitialState();
       if (tutorialMode) {
-        this.audio.playRitualChime();
-        this.showToast(
-          'คืนฝึกทำพิธีกับหลวงพี่ — เดินตามหลวงพี่ (แสงไฟสีทอง) ไปทีละขั้นได้เลย!',
-          false
+        this.state.ghostId = 'nang_tani';
+      } else if (coopOpts?.forcedGhostId) {
+        this.state.ghostId = coopOpts.forcedGhostId;
+      }
+      this.state.players.local.name = this.profileMgr.profile.playerName;
+      const slotOffset = this.net.isConnected() ? (this.net.players.get(this.net.localId)?.slotIndex ?? 0) * 1.15 - 1.5 : 0;
+      this.playerFloorBase = 0;
+      this.playerPos.set(slotOffset, 1.65, 13.8);
+      this.yaw = 0;
+      this.pitch = 0;
+      this.camera.fov = 70;
+      this.camera.updateProjectionMatrix();
+      this.sanity = tutorialMode ? 100 : diff.startSanity;
+      this.playerRoom = 'yard';
+      this.mirrorHeldRight = false;
+      this.mirrorToggleTool = false;
+      this.mobileMirrorActive = false;
+      this.isBetweenLegs = false;
+      this.legsRoll = 0;
+      this.isFainting = false;
+      this.faintTimer = 0;
+      this.isJumpscaring = false;
+      this.jumpscareTimer = 0;
+      this.jumpscareFallPlayed = false;
+      this.lowSanityWarned = false;
+      this.panicBreathCooldown = 0;
+      this.spiritPrayLeft = tutorialMode ? 5 : diff.spiritPrays + loadout.extraSpiritPrays;
+      this.prayedBeforeEntering = false;
+      this.enteredHouseOnce = false;
+      this.blessingTimer = 0;
+      this.disrespectedShrine = false;
+      this.ouijaUses = 0;
+      this.ouijaBroken = false;
+      this.ouijaBusy = false;
+      this.ghostJarSealed = false;
+      this.buddhaPrayed = false;
+      this.altarCandlesSnuffed = false;
+      this.hidingWardrobe = null;
+      this.isSprinting = false;
+      this.tools.handGroup.visible = true;
+      this.tools.leftHandGroup.visible = true;
+      this.elBtnMobileMirror.classList.remove('active');
+      this.elBtnMobileLegs.classList.remove('active');
+      this.elPanicOverlay.classList.remove('active');
+      this.elColdOverlay.classList.remove('active');
+      this.elSpectatorBanner.classList.add('hidden');
+      this.elFaintOverlay.classList.remove('active');
+      this.elJumpscareOverlay.classList.remove('active');
+      this.elWardrobeOverlay.classList.remove('active');
+      this.elTutorialBanner.classList.toggle('hidden', !tutorialMode);
+      this.elOuijaCup.classList.remove('shattered', 'tipped', 'trembling');
+      this.elOuijaTrembleWarn.classList.add('hidden');
+      this.elOuijaCup.style.left = '50%';
+      this.elOuijaCup.style.top = '50%';
+      this.resetTouchState();
+
+      // Reset props & doors for a fresh night
+      this.world.ouijaCup.visible = true;
+      this.world.ouijaCup.rotation.set(Math.PI, 0, 0);
+      this.world.ouijaCup.position.set(this.world.ouijaPos.x, this.world.ouijaPos.y + 0.135, this.world.ouijaPos.z);
+      this.world.ghostJarLight.color.setHex(0xd93a26);
+      this.world.ghostJarLight.intensity = 1.1;
+      if (this.world.altarUnderLight) this.world.altarUnderLight.intensity = 1.35;
+      if (this.world.ghostJar) this.world.ghostJar.rotation.z = 0;
+      this.world.radioOn = false;
+      this.world.radioLight.intensity = 0;
+      this.world.creepyDoll.rotation.y = 0;
+      for (const d of this.world.doors) {
+        d.isOpen = false;
+        d.lockedForHunt = false;
+        d.currentAngle = d.closedAngle;
+        d.pivot.rotation.y = d.closedAngle;
+      }
+
+      // Show & place Luang Phi 3D Monk Guide only in Tutorial Mode
+      this.world.monkGuide.visible = tutorialMode;
+      if (tutorialMode) {
+        const startPos = TUTORIAL_STEPS[0].monkPos;
+        this.world.monkGuide.position.set(startPos[0], startPos[1], startPos[2]);
+        this.setTutorialStep(0);
+      }
+
+      this.applySettings();
+
+      this.tools.resetAll(
+        tutorialMode
+          ? { extraIncense: 2, extraHolyWater: 1, extraYant: 1, evidenceSpeedMult: 3.2 }
+          : {
+              extraIncense: loadout.extraIncense + charms.bonusIncense + stash.extraIncense,
+              extraHolyWater: loadout.extraHolyWater + charms.bonusHolyWater + stash.extraHolyWater,
+              extraPowder: stash.extraPowder,
+              extraYant: loadout.extraYant + charms.bonusYant + stash.extraYant,
+              evidenceSpeedMult: loadout.evidenceSpeedMult * charms.evidenceSpeedMult,
+              blessedOil: stash.blessedOil > 0,
+            }
+      );
+      this.ghostCtrl.tutorialSafeMode = tutorialMode;
+      this.ghostCtrl.configureRun(
+        diff.huntDurationSec,
+        diff.huntSpeedMult,
+        tutorialMode ? 2.6 : loadout.mirrorSpeedMult * charms.mirrorSpeedMult
+      );
+      const ghostDef = getGhostById(this.state.ghostId);
+      const fixedRoom = tutorialMode
+        ? HAUNTABLE_ROOMS.find((r) => r.id === 'hall')
+        : coopOpts?.forcedRoomId
+          ? HAUNTABLE_ROOMS.find((r) => r.id === coopOpts.forcedRoomId)
+          : undefined;
+      await this.ghostCtrl.spawnForNight(ghostDef, fixedRoom);
+      this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
+
+      // Broadcast shared night seed (same ghost + haunted room + difficulty + map) to all Co-op teammates!
+      if (enterPlaying && !tutorialMode && !coopOpts?.skipBroadcast && this.net.isHost()) {
+        this.net.sendStartNight(
+          this.state.ghostId,
+          this.ghostCtrl.hauntedRoom.id,
+          this.profileMgr.profile.difficulty,
+          activeMap
         );
-      } else {
-        const perks: string[] = [];
-        if (this.takrutActive) perks.push('🧿 ตะกรุดกันตาย');
-        if (this.elixirLeft > 0) perks.push(`🧪 น้ำมนต์ x${this.elixirLeft}`);
-        if (this.tools.blessedOilActive) perks.push('🪔 น้ำมันเสก');
-        const perkSuffix = perks.length > 0 ? ` • พกติดตัว: ${perks.join(' ')}` : '';
-        this.showToast(
-          `${mapDef.icon} ${mapDef.name} • ${diff.name} (${diff.badge})${perkSuffix}`,
-          false
-        );
+      }
+
+      this.elHuntOverlay.classList.remove('active');
+      this.elMirrorOverlay.classList.remove('active');
+      this.elRoomName.textContent = getRoomAt(0, 13.8, 1.65).name;
+      this.elRoomDot.classList.remove('danger');
+      this.updateHotbarUI();
+      this.renderJournalUI();
+      this.renderEventLog();
+
+      if (enterPlaying) {
+        this.camera.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+        this.renderer.compile(this.scene, this.camera);
+        this.setPhase('playing');
+        this.updateCharmHud();
+        this.renderLobbyUI();
+        this.lockPointer();
+        if (tutorialMode) {
+          this.audio.playRitualChime();
+          this.showToast(
+            'คืนฝึกทำพิธีกับหลวงพี่ — เดินตามหลวงพี่ (แสงไฟสีทอง) ไปทีละขั้นได้เลย!',
+            false
+          );
+        } else {
+          const perks: string[] = [];
+          if (this.takrutActive) perks.push('🧿 ตะกรุดกันตาย');
+          if (this.elixirLeft > 0) perks.push(`🧪 น้ำมนต์ x${this.elixirLeft}`);
+          if (this.tools.blessedOilActive) perks.push('🪔 น้ำมันเสก');
+          const perkSuffix = perks.length > 0 ? ` • พกติดตัว: ${perks.join(' ')}` : '';
+          this.showToast(
+            `${mapDef.icon} ${mapDef.name} (2 ชั้น) • ${diff.name} (${diff.badge})${perkSuffix}`,
+            false
+          );
+        }
+      }
+    } finally {
+      if (enterPlaying) {
+        this.elBootLoader.classList.add('hidden');
       }
     }
   }
@@ -885,6 +908,7 @@ export class GameEngine {
     }
     if (this.world) {
       this.world.tamnakGroup.visible = inHub;
+      this.world.setZoneLighting(inHub);
     }
     this.updateCharmHud();
 
@@ -1638,11 +1662,14 @@ export class GameEngine {
     const s = this.profileMgr.profile.settings;
     this.audio.setMasterVolume(s.masterVolume);
     this.audio.setAmbienceVolume(s.ambienceVolume);
-    const maxDpr = s.lowGraphics ? 1.0 : this.isTouchDevice ? 1.35 : 1.75;
+    const maxDpr = s.lowGraphics ? 0.85 : this.isTouchDevice ? 1.25 : 1.55;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
+    this.renderer.shadowMap.enabled = !s.lowGraphics;
+    this.renderer.shadowMap.needsUpdate = true;
     this.tools.setShadowsEnabled(!s.lowGraphics);
     if (this.world) {
       this.world.rainParticles.visible = !s.lowGraphics;
+      this.world.fireflyParticles.visible = !s.lowGraphics;
     }
   }
 
@@ -2548,7 +2575,7 @@ export class GameEngine {
   private useActiveTool(): void {
     const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
     const placePos = this.playerPos.clone().addScaledVector(forward, 1.15);
-    const targetRoom = getRoomAt(placePos.x, placePos.z).id;
+    const targetRoom = getRoomAt(placePos.x, placePos.z, this.playerPos.y).id;
 
     switch (this.tools.activeTool) {
       case 'lantern': {
@@ -2829,6 +2856,7 @@ export class GameEngine {
     if (!this.hidingWardrobe) return;
     const exitPos = this.hidingWardrobe.exitPos;
     this.hidingWardrobe = null;
+    this.playerFloorBase = exitPos.y >= 3.2 ? 3.6 : 0;
     this.playerPos.copy(exitPos);
     this.tools.handGroup.visible = true;
     this.tools.leftHandGroup.visible = true;
@@ -3088,7 +3116,16 @@ export class GameEngine {
 
   private checkCollision(nx: number, nz: number): boolean {
     const r = 0.34;
+    const onStairRamp = this.playerFloorBase > 0.15 && this.playerFloorBase < 3.45;
+    if (onStairRamp) {
+      // Keep player cleanly between the wooden staircase handrails while climbing/descending
+      if (nx < 2.62 || nx > 3.68) return true;
+      return false;
+    }
+
+    const activeFloor: 1 | 2 = this.playerFloorBase >= 1.8 ? 2 : 1;
     for (const box of this.world.colliders) {
+      if ((box.floor ?? 1) !== activeFloor) continue;
       // Skip open door colliders
       if (box.id && box.id.startsWith('door-')) {
         const doorId = box.id.replace('door-', '');
@@ -3106,7 +3143,11 @@ export class GameEngine {
     // Handle dramatic 0%-sanity fainting collapse!
     if (this.isFainting) {
       this.faintTimer -= dt;
-      this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, 0.34, Math.min(1, dt * 2.4));
+      this.playerPos.y = THREE.MathUtils.lerp(
+        this.playerPos.y,
+        this.playerFloorBase + 0.34,
+        Math.min(1, dt * 2.4)
+      );
       this.camera.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
       const progress = Math.min(1, (3.2 - this.faintTimer) / 2.2);
       const roll = progress * 0.72 + Math.sin(time * 18) * 0.03 * (1 - progress);
@@ -3155,6 +3196,7 @@ export class GameEngine {
 
     if (this.hidingWardrobe) {
       this.playerPos.copy(this.hidingWardrobe.hidePos);
+      this.playerFloorBase = this.hidingWardrobe.hidePos.y >= 3.2 ? 3.6 : 0;
       // Allow subtle peeking left/right/up/down through the wooden wardrobe slats
       const baseYaw = this.hidingWardrobe.hideYaw;
       let diff = ((this.yaw - baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -3180,17 +3222,32 @@ export class GameEngine {
         this.playerPos.z = nextZ;
       }
 
+      // Smooth 2-story wooden staircase elevation (X: 2.35..3.95, Z: 1.30 -> -1.90, Y base: 0 -> 3.60)
+      const inStairX = this.playerPos.x >= 2.35 && this.playerPos.x <= 3.95;
+      const inStairZ = this.playerPos.z >= -1.95 && this.playerPos.z <= 1.35;
+      if (inStairX && inStairZ) {
+        const st = THREE.MathUtils.clamp((1.3 - this.playerPos.z) / 3.2, 0, 1);
+        this.playerFloorBase = st * 3.6;
+      } else {
+        this.playerFloorBase = this.playerFloorBase >= 1.8 ? 3.6 : 0;
+      }
+
+      const onStairsNow = this.playerFloorBase > 0.15 && this.playerFloorBase < 3.45;
       this.stepTimer -= dt * (sprinting ? 1.45 : 1.0);
       if (this.stepTimer <= 0) {
-        this.stepTimer = 0.52;
+        this.stepTimer = onStairsNow ? 0.42 : 0.52;
         if (this.playerRoom !== 'yard') {
-          this.audio.play(Math.random() > 0.45 ? 'footstep' : 'floor_creak_2', 0.28, 0.9 + Math.random() * 0.2);
+          if (onStairsNow) {
+            this.audio.play(Math.random() > 0.4 ? 'floor_creak_1' : 'footstep', 0.36, 0.85 + Math.random() * 0.2);
+          } else {
+            this.audio.play(Math.random() > 0.45 ? 'footstep' : 'floor_creak_2', 0.28, 0.9 + Math.random() * 0.2);
+          }
         }
       }
     }
 
-    // Room detection + Thai Shrine Respect / Disrespect Rule!
-    const room = getRoomAt(this.playerPos.x, this.playerPos.z);
+    // Room detection (2-story floor-aware!) + Thai Shrine Respect / Disrespect Rule
+    const room = getRoomAt(this.playerPos.x, this.playerPos.z, this.playerFloorBase + 0.1);
     if (room.id !== this.playerRoom) {
       this.playerRoom = room.id;
       this.elRoomName.textContent = room.name;
@@ -3273,11 +3330,12 @@ export class GameEngine {
       return false;
     }
 
-    // Update camera position + 180° upside-down "ก้มมองลอดหว่างขา" roll & panic tremor!
+    // Update camera position + 2-story height + 180° upside-down "ก้มมองลอดหว่างขา" roll & panic tremor!
     const bob = isMoving ? Math.sin(time * 8.5) * 0.045 : 0;
     const panicShake = lowSanity ? Math.sin(time * 16) * 0.014 : 0;
-    const targetEyeY = this.isBetweenLegs ? 0.92 : isUsingMirror ? 1.18 : 1.65;
-    this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, targetEyeY, Math.min(1, dt * 8));
+    const targetEyeY =
+      this.playerFloorBase + (this.isBetweenLegs ? 0.92 : isUsingMirror ? 1.18 : 1.65);
+    this.playerPos.y = THREE.MathUtils.lerp(this.playerPos.y, targetEyeY, Math.min(1, dt * 14));
     this.camera.position.set(this.playerPos.x, this.playerPos.y + bob, this.playerPos.z);
 
     const targetLegsRoll = this.isBetweenLegs ? Math.PI : 0;
@@ -3395,95 +3453,97 @@ export class GameEngine {
       interactables.push(this.world.monkGuide);
     }
 
-    // Check proximity to camp submit table
-    const distTable = Math.hypot(
-      this.playerPos.x - this.world.submitTablePos.x,
-      this.playerPos.z - this.world.submitTablePos.z
-    );
-    if (distTable < 2.6) {
-      this.setInteractTarget({
-        type: 'submit_table',
-        prompt: this.isTouchDevice
-          ? 'แตะปุ่ม "ส่งคำตอบ" เพื่อเปิดสมุดบันทึก'
-          : '[E] เปิดสมุดบันทึก / ส่งคำตอบชนิดผีที่จุดรวมพล',
-        shortLabel: 'ส่งคำตอบ',
-      });
-      return;
-    }
+    // Floor-1 proximity interactables (never trigger through Floor 2 floorboards!)
+    if (this.playerFloorBase < 1.8) {
+      // Check proximity to camp submit table
+      const distTable = Math.hypot(
+        this.playerPos.x - this.world.submitTablePos.x,
+        this.playerPos.z - this.world.submitTablePos.z
+      );
+      if (distTable < 2.6) {
+        this.setInteractTarget({
+          type: 'submit_table',
+          prompt: this.isTouchDevice
+            ? 'แตะปุ่ม "ส่งคำตอบ" เพื่อเปิดสมุดบันทึก'
+            : '[E] เปิดสมุดบันทึก / ส่งคำตอบชนิดผีที่จุดรวมพล',
+          shortLabel: 'ส่งคำตอบ',
+        });
+        return;
+      }
 
-    // Check proximity to Spirit House (ศาลพระภูมิหน้าบ้าน — ขอขมาก่อนเข้าบ้าน / เรียกขวัญ!)
-    const distSpirit = Math.hypot(
-      this.playerPos.x - this.world.spiritHousePos.x,
-      this.playerPos.z - this.world.spiritHousePos.z
-    );
-    if (distSpirit < 2.75) {
-      const preEntry = !this.enteredHouseOnce && !this.prayedBeforeEntering;
-      this.setInteractTarget({
-        type: 'spirit_house',
-        prompt: preEntry
-          ? this.isTouchDevice
-            ? 'ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
-            : '[E] ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
-          : this.spiritPrayLeft > 0
+      // Check proximity to Spirit House (ศาลพระภูมิหน้าบ้าน — ขอขมาก่อนเข้าบ้าน / เรียกขวัญ!)
+      const distSpirit = Math.hypot(
+        this.playerPos.x - this.world.spiritHousePos.x,
+        this.playerPos.z - this.world.spiritHousePos.z
+      );
+      if (distSpirit < 2.75) {
+        const preEntry = !this.enteredHouseOnce && !this.prayedBeforeEntering;
+        this.setInteractTarget({
+          type: 'spirit_house',
+          prompt: preEntry
             ? this.isTouchDevice
-              ? `ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft}`
-              : `[E] ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง`
-            : 'ศาลพระภูมิ — ธูปเทียนหน้าศาลมอดลงแล้ว',
-        shortLabel: 'ไหว้ศาล',
-      });
-      return;
-    }
+              ? 'ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
+              : '[E] ไหว้ขอขมาเจ้าที่ก่อนเข้าบ้าน — คุ้มครองขวัญ 90 วิ'
+            : this.spiritPrayLeft > 0
+              ? this.isTouchDevice
+                ? `ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft}`
+                : `[E] ไหว้ศาลพระภูมิ — เรียกขวัญ +30% • เหลือ ${this.spiritPrayLeft} ครั้ง`
+              : 'ศาลพระภูมิ — ธูปเทียนหน้าศาลมอดลงแล้ว',
+          shortLabel: 'ไหว้ศาล',
+        });
+        return;
+      }
 
-    // Check proximity to Buddha Altar (หิ้งพระไม้สัก) vs Ghost Jar (หม้อแม่นาค) in Shrine Room
-    const distAltar = Math.hypot(
-      this.playerPos.x - this.world.buddhaAltarPos.x,
-      this.playerPos.z - this.world.buddhaAltarPos.z
-    );
-    const distJar = Math.hypot(
-      this.playerPos.x - this.world.ghostJarPos.x,
-      this.playerPos.z - this.world.ghostJarPos.z
-    );
-    if (distAltar < 2.15 && distAltar <= distJar) {
-      this.setInteractTarget({
-        type: 'buddha_altar',
-        prompt: this.buddhaPrayed
-          ? 'หิ้งพระไม้สัก — กราบไหว้ไปแล้วในคืนนี้'
-          : this.isTouchDevice
-            ? 'กราบไหว้พระไม้สัก — ฟื้นขวัญ +22%'
-            : '[E] กราบไหว้พระไม้สัก — ฟื้นขวัญ +22% และชะลอผีออกล่า',
-        shortLabel: 'ไหว้พระ',
-      });
-      return;
-    }
-    if (distJar < 2.1) {
-      this.setInteractTarget({
-        type: 'ghost_jar',
-        prompt: this.ghostJarSealed
-          ? 'หม้อแม่นาค — สะกดวิญญาณไปแล้วในคืนนี้'
-          : this.isTouchDevice
-            ? 'บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ'
-            : '[E] บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ',
-        shortLabel: 'สะกดหม้อ',
-      });
-      return;
-    }
-
-    // Check proximity to Phi Thuai Kaeo cursed board in Main Hall
-    const distOuija = Math.hypot(
-      this.playerPos.x - this.world.ouijaPos.x,
-      this.playerPos.z - this.world.ouijaPos.z
-    );
-    if (distOuija < 2.15) {
-      this.setInteractTarget({
-        type: 'ouija',
-        prompt: this.ouijaBroken
-          ? 'กระดานผีถ้วยแก้ว — ถ้วยแก้วแตกไปแล้ว!'
-          : this.isTouchDevice
-            ? 'เล่นกระดานผีถ้วยแก้ว — เสี่ยงถ้วยแตก!'
-            : '[E] เล่นกระดานผีถ้วยแก้ว — ถามคำใบ้ เสี่ยงถ้วยแตก!',
-        shortLabel: 'ผีถ้วยแก้ว',
-      });
-      return;
+      // Check proximity to Buddha Altar (หิ้งพระไม้สัก) vs Ghost Jar (หม้อแม่นาค) in Shrine Room
+      const distAltar = Math.hypot(
+        this.playerPos.x - this.world.buddhaAltarPos.x,
+        this.playerPos.z - this.world.buddhaAltarPos.z
+      );
+      const distJar = Math.hypot(
+        this.playerPos.x - this.world.ghostJarPos.x,
+        this.playerPos.z - this.world.ghostJarPos.z
+      );
+      if (distAltar < 2.15 && distAltar <= distJar) {
+        this.setInteractTarget({
+          type: 'buddha_altar',
+          prompt: this.buddhaPrayed
+            ? 'หิ้งพระไม้สัก — กราบไหว้ไปแล้วในคืนนี้'
+            : this.isTouchDevice
+              ? 'กราบไหว้พระไม้สัก — ฟื้นขวัญ +22%'
+              : '[E] กราบไหว้พระไม้สัก — ฟื้นขวัญ +22% และชะลอผีออกล่า',
+          shortLabel: 'ไหว้พระ',
+        });
+        return;
+      }
+      if (distJar < 2.1) {
+        this.setInteractTarget({
+          type: 'ghost_jar',
+          prompt: this.ghostJarSealed
+            ? 'หม้อแม่นาค — สะกดวิญญาณไปแล้วในคืนนี้'
+            : this.isTouchDevice
+              ? 'บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ'
+              : '[E] บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค — ผีสงบ 45 วิ',
+          shortLabel: 'สะกดหม้อ',
+        });
+        return;
+      }
+      // Check proximity to Phi Thuai Kaeo cursed board in Main Hall
+      const distOuija = Math.hypot(
+        this.playerPos.x - this.world.ouijaPos.x,
+        this.playerPos.z - this.world.ouijaPos.z
+      );
+      if (distOuija < 2.15) {
+        this.setInteractTarget({
+          type: 'ouija',
+          prompt: this.ouijaBroken
+            ? 'กระดานผีถ้วยแก้ว — ถ้วยแก้วแตกไปแล้ว!'
+            : this.isTouchDevice
+              ? 'เล่นกระดานผีถ้วยแก้ว — เสี่ยงถ้วยแตก!'
+              : '[E] เล่นกระดานผีถ้วยแก้ว — ถามคำใบ้ เสี่ยงถ้วยแตก!',
+          shortLabel: 'ผีถ้วยแก้ว',
+        });
+        return;
+      }
     }
 
     const hits = this.raycaster.intersectObjects(interactables, true);
@@ -3673,15 +3733,17 @@ export class GameEngine {
       posAttr.needsUpdate = true;
     }
 
-    // 2. Gentle drifting banana-grove fireflies
-    const ffAttr = this.world.fireflyParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const ffArr = ffAttr.array as Float32Array;
-    for (let i = 0; i < ffArr.length; i += 3) {
-      ffArr[i + 1] += Math.sin(time * 1.6 + i * 0.7) * dt * 0.24;
+    // 2. Gentle drifting banana-grove fireflies (skipped in Low Graphics mode)
+    if (this.world.fireflyParticles.visible) {
+      const ffAttr = this.world.fireflyParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const ffArr = ffAttr.array as Float32Array;
+      for (let i = 0; i < ffArr.length; i += 3) {
+        ffArr[i + 1] += Math.sin(time * 1.6 + i * 0.7) * dt * 0.24;
+      }
+      ffAttr.needsUpdate = true;
+      const ffMat = this.world.fireflyParticles.material as THREE.PointsMaterial;
+      ffMat.opacity = 0.58 + Math.sin(time * 2.4) * 0.24;
     }
-    ffAttr.needsUpdate = true;
-    const ffMat = this.world.fireflyParticles.material as THREE.PointsMaterial;
-    ffMat.opacity = 0.58 + Math.sin(time * 2.4) * 0.24;
 
     // 3. Buddha altar under-light flickering (stays 0 if snuffed out by high-wrath twist!)
     if (this.world.altarUnderLight) {
@@ -3699,19 +3761,19 @@ export class GameEngine {
         : 2.3 + Math.sin(time * 5.2) * 0.48 + Math.sin(time * 13.7) * 0.22;
     }
 
-    // 4. Periodic double-flash lightning + delayed thunder rumble!
+    // 4. Periodic double-flash cold blue-white lightning + delayed thunder rumble (no harsh red screen!)
     if (this.lightningFlashTimer > 0) {
       this.lightningFlashTimer = Math.max(0, this.lightningFlashTimer - dt);
       const t = this.lightningFlashTimer;
-      // Double-strike flicker profile
+      // Crisp pale blue-white double-strike flicker
       if (t > 0.34) {
-        this.world.lightningLight.intensity = 5.4;
+        this.world.lightningLight.intensity = 3.1;
       } else if (t > 0.24) {
-        this.world.lightningLight.intensity = 0.4;
+        this.world.lightningLight.intensity = 0.25;
       } else if (t > 0.12) {
-        this.world.lightningLight.intensity = 3.8;
+        this.world.lightningLight.intensity = 2.2;
       } else {
-        this.world.lightningLight.intensity = (t / 0.12) * 2.4;
+        this.world.lightningLight.intensity = (t / 0.12) * 1.4;
       }
     } else {
       this.world.lightningLight.intensity = 0;
@@ -3971,13 +4033,13 @@ export class GameEngine {
 
     if (this.state.phase === 'menu' || this.state.phase === 'title') {
       this.updateWeather(dt, time);
-      // Slow moody cinematic orbit looking at the haunted Thai house & spirit house
+      // Slow moody cinematic orbit framing the towering 2-story haunted Thai house on the right of the left-rail menu
       this.camera.position.set(
-        Math.sin(time * 0.14) * 5.2,
-        2.6 + Math.sin(time * 0.25) * 0.2,
-        15.2 + Math.cos(time * 0.14) * 1.5
+        Math.sin(time * 0.12) * 4.5 - 2.2,
+        3.8 + Math.sin(time * 0.22) * 0.22,
+        18.2 + Math.cos(time * 0.12) * 1.4
       );
-      this.camera.lookAt(0, 1.8, 1.5);
+      this.camera.lookAt(-1.6, 3.4, 0.5);
     } else if (this.state.phase === 'hub') {
       this.updateHubPlayer(dt, time);
       this.updateHubInteractRaycast();

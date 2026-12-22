@@ -266,6 +266,54 @@ export const HOUSE_ROOMS: RoomBounds[] = [
     centerX: 0,
     centerZ: -11.5,
   },
+  {
+    id: 'upper_hall',
+    name: 'โถงชั้น 2 & บันไดไม้เก่า',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: 10,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: -0.6,
+    centerZ: 0.4,
+  },
+  {
+    id: 'upper_master',
+    name: 'ห้องนอนเจ้าเรือน (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: -0.2,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: -5.1,
+    centerZ: -6.5,
+  },
+  {
+    id: 'upper_attic',
+    name: 'ห้องเก็บของต้องห้าม (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -0.2,
+    maxX: 10,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: 4.9,
+    centerZ: -6.5,
+  },
+  {
+    id: 'upper_balcony',
+    name: 'ระเบียงไม้ชั้น 2',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: 10,
+    minZ: -13.5,
+    maxZ: -9.8,
+    centerX: 0,
+    centerZ: -11.5,
+  },
 ];
 
 export const TEMPLE_ROOMS: RoomBounds[] = [
@@ -357,6 +405,54 @@ export const TEMPLE_ROOMS: RoomBounds[] = [
     centerX: 0,
     centerZ: -11.5,
   },
+  {
+    id: 'upper_hall',
+    name: 'หอไตรร้าง (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: 10,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: -0.6,
+    centerZ: 0.4,
+  },
+  {
+    id: 'upper_master',
+    name: 'กุฏิเจ้าอาวาสเก่า (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: -0.2,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: -5.1,
+    centerZ: -6.5,
+  },
+  {
+    id: 'upper_attic',
+    name: 'ห้องเก็บอัฐิเก่า (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -0.2,
+    maxX: 10,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: 4.9,
+    centerZ: -6.5,
+  },
+  {
+    id: 'upper_balcony',
+    name: 'ระเบียงหอระฆัง (ชั้น 2)',
+    safe: false,
+    floor: 2,
+    minX: -10,
+    maxX: 10,
+    minZ: -13.5,
+    maxZ: -9.8,
+    centerX: 0,
+    centerZ: -11.5,
+  },
 ];
 
 export const ROOMS: RoomBounds[] = HOUSE_ROOMS.map((r) => ({ ...r }));
@@ -372,13 +468,19 @@ export function setActiveMapRooms(mapId: MapId): void {
   }
 }
 
-export function getRoomAt(x: number, z: number): RoomBounds {
+export function getRoomAt(x: number, z: number, y = 0.08): RoomBounds {
+  const targetFloor: 1 | 2 = y >= 2.35 ? 2 : 1;
   for (const room of ROOMS) {
-    if (x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ) {
+    const rFloor: 1 | 2 = room.floor ?? 1;
+    if (rFloor === targetFloor && x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ) {
       return room;
     }
   }
   return ROOMS[0];
+}
+
+export function getRoomFloorY(room: RoomBounds): number {
+  return (room.floor ?? 1) === 2 ? 3.68 : 0.08;
 }
 
 export function getGhostById(id: string): GhostDefinition {

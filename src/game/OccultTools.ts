@@ -664,8 +664,9 @@ export class OccultToolsManager {
     if (this.counts.incense <= 0) return false;
     this.counts.incense--;
 
+    const floorY = pos.y >= 2.2 ? 3.69 : 0.09;
     const group = new THREE.Group();
-    group.position.set(pos.x, 0.09, pos.z);
+    group.position.set(pos.x, floorY, pos.z);
 
     // Real 3D porcelain incense bowl (กระถางธูปลายคราม) with procedural fallback
     if (this.incenseBowlTemplate) {
@@ -741,8 +742,9 @@ export class OccultToolsManager {
     if (this.counts.holy_water <= 0) return false;
     this.counts.holy_water--;
 
+    const floorY = pos.y >= 2.2 ? 3.69 : 0.09;
     const group = new THREE.Group();
-    group.position.set(pos.x, 0.09, pos.z);
+    group.position.set(pos.x, floorY, pos.z);
 
     if (this.holyBowlTemplate) {
       const bowl = this.holyBowlTemplate.clone();
@@ -799,8 +801,9 @@ export class OccultToolsManager {
     if (this.counts.powder <= 0) return false;
     this.counts.powder--;
 
+    const floorY = pos.y >= 2.2 ? 3.695 : 0.095;
     const group = new THREE.Group();
-    group.position.set(pos.x, 0.095, pos.z);
+    group.position.set(pos.x, floorY, pos.z);
 
     const circle = new THREE.Mesh(
       new THREE.CircleGeometry(0.72, 20),
@@ -873,8 +876,9 @@ export class OccultToolsManager {
     if (this.counts.yant <= 0) return false;
     this.counts.yant--;
 
+    const floorY = pos.y >= 2.2 ? 3.698 : 0.098;
     const group = new THREE.Group();
-    group.position.set(pos.x, 0.098, pos.z);
+    group.position.set(pos.x, floorY, pos.z);
 
     const cloth = new THREE.Mesh(
       new THREE.PlaneGeometry(0.56, 0.72),

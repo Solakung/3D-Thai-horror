@@ -10,7 +10,11 @@ export type RoomId =
   | 'bedroom'
   | 'kitchen'
   | 'storage'
-  | 'veranda';
+  | 'veranda'
+  | 'upper_hall'
+  | 'upper_master'
+  | 'upper_attic'
+  | 'upper_balcony';
 
 export type EvidenceId =
   | 'incense_spiral'
@@ -64,6 +68,7 @@ export interface RoomBounds {
   id: RoomId;
   name: string;
   safe: boolean;
+  floor?: 1 | 2;
   minX: number;
   maxX: number;
   minZ: number;
@@ -77,12 +82,14 @@ export interface ColliderBox {
   maxX: number;
   minZ: number;
   maxZ: number;
+  floor?: 1 | 2;
   id?: string;
 }
 
 export interface DoorObject {
   id: string;
   label: string;
+  floor: 1 | 2;
   pivot: THREE.Group;
   mesh: THREE.Mesh;
   isOpen: boolean;

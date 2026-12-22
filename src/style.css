@@ -1,3 +1,11 @@
+@font-face {
+  font-family: 'IannnnnBAT';
+  src: url('./assets/fonts/Iannnnn-BAT-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg-void: #070605;
   --bg-wood: #16110e;
@@ -14,7 +22,7 @@
   --text-light: #efe6d5;
   --text-dim: #a89985;
   --border-subtle: rgba(226, 185, 128, 0.22);
-  --font-display: 'Charm', serif;
+  --font-display: 'IannnnnBAT', 'Charm', serif;
   --font-body: 'IBM Plex Sans Thai', system-ui, sans-serif;
 }
 
@@ -140,9 +148,9 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 8;
-  background: rgba(165, 16, 12, 0.65);
+  background: radial-gradient(ellipse at center, transparent 34%, rgba(6, 4, 9, 0.72) 100%);
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.18s ease;
 }
 
 #damage-flash.flash {
@@ -2853,152 +2861,228 @@ body.is-touch .coop-chat-box {
 }
 
 /* =========================================================
-   MAIN MENU SCREEN (SOLO / CO-OP -> 3D TAMNAK LOBBY)
+   FULL-BLEED THAI HORROR MAIN MENU (IannnnnBAT + Live 3D 2-Story House)
    ========================================================= */
 #main-menu-screen {
-  background: radial-gradient(circle at 38% 36%, rgba(28, 16, 11, 0.72), rgba(7, 5, 4, 0.94));
+  display: block;
+  padding: 0;
+  background:
+    linear-gradient(90deg, rgba(4, 3, 3, 0.94) 0%, rgba(7, 5, 5, 0.72) 44%, rgba(4, 5, 8, 0.14) 100%),
+    radial-gradient(ellipse at 72% 45%, transparent 25%, rgba(2, 2, 4, 0.76) 100%);
 }
 
-.main-menu-shell {
-  position: relative;
-  z-index: 2;
-  width: min(560px, 94vw);
-  max-height: 92vh;
-  overflow-y: auto;
-  padding: 28px 28px 24px;
-  border-radius: 10px;
-  background: linear-gradient(165deg, rgba(22, 14, 10, 0.92), rgba(10, 7, 6, 0.96));
-  border: 1.5px solid rgba(232, 180, 96, 0.42);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.88), 0 0 42px rgba(186, 98, 28, 0.14);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  text-align: center;
+.horror-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.08;
+  background-image: repeating-radial-gradient(
+    circle at 20% 30%,
+    rgba(255, 255, 255, 0.14) 0px,
+    transparent 1px,
+    transparent 3px
+  );
+  animation: grainFlicker 0.35s steps(3) infinite;
 }
 
-.main-menu-title {
-  font-size: clamp(2.6rem, 6vw, 3.6rem);
-  line-height: 1.05;
-  margin: 2px 0 6px;
+@keyframes grainFlicker {
+  0% { opacity: 0.06; transform: translate(0, 0); }
+  50% { opacity: 0.1; transform: translate(-1px, 1px); }
+  100% { opacity: 0.07; transform: translate(1px, -1px); }
 }
 
-.main-menu-tagline {
-  font-size: 0.86rem;
-  color: var(--text-dim);
-  line-height: 1.5;
-  margin: 0 auto;
-  max-width: 440px;
-}
-
-.main-menu-profile-bar {
+.main-menu-topbar {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.menu-name-input {
-  flex: 1;
-  min-width: 150px;
-  text-align: left;
+.menu-ghost-input {
+  width: 158px;
+  padding: 6px 10px;
+  background: rgba(8, 6, 6, 0.58);
+  border: none;
+  border-bottom: 1px solid rgba(212, 162, 92, 0.42);
+  color: #efe2c6;
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  outline: none;
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.menu-pill {
-  padding: 7px 11px;
-  border-radius: 6px;
-  background: rgba(255, 240, 215, 0.06);
-  border: 1px solid rgba(226, 185, 128, 0.25);
-  color: #f3e4c8;
-  font-size: 0.8rem;
+.menu-ghost-input:focus {
+  border-bottom-color: #d93b2a;
+  background: rgba(18, 10, 10, 0.82);
+}
+
+.menu-tag {
+  padding: 5px 10px;
+  background: rgba(8, 6, 6, 0.56);
+  border-bottom: 1px solid rgba(212, 162, 92, 0.28);
+  color: #dfd0b4;
+  font-size: 0.78rem;
   font-weight: 600;
-  white-space: nowrap;
+  letter-spacing: 0.02em;
 }
 
-.menu-pill.gold {
-  background: rgba(217, 155, 52, 0.2);
-  border-color: rgba(242, 198, 92, 0.55);
-  color: #ffe399;
+.menu-tag.gold {
+  color: #f4cf7a;
+  border-bottom-color: rgba(242, 198, 92, 0.55);
 }
 
-.main-menu-modes {
+.main-menu-rail {
+  position: relative;
+  z-index: 3;
+  height: 100%;
+  width: min(500px, 92vw);
+  padding: clamp(36px, 8vh, 84px) clamp(24px, 5vw, 60px) 32px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  justify-content: center;
+  gap: 26px;
+  overflow-y: auto;
 }
 
-.menu-mode-btn {
-  width: 100%;
+.main-menu-brand {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  border-radius: 8px;
-  cursor: pointer;
+  flex-direction: column;
+  gap: 4px;
   text-align: left;
-  font-family: var(--font-body);
-  transition: transform 0.15s ease, filter 0.15s ease, border-color 0.15s ease;
 }
 
-.menu-mode-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  filter: brightness(1.1);
+.horror-eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #b85b46;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
 }
 
-.menu-mode-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.horror-title {
+  font-family: 'IannnnnBAT', var(--font-display);
+  font-size: clamp(4.2rem, 8.2vw, 6.2rem);
+  font-weight: 400;
+  line-height: 0.92;
+  color: #efe2c8;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 0 28px rgba(158, 22, 14, 0.65),
+    0 5px 18px rgba(0, 0, 0, 0.95),
+    2px 2px 0 rgba(88, 12, 8, 0.85);
+  animation: titleEerieGlow 5.5s ease-in-out infinite;
 }
 
-.menu-mode-btn.primary {
-  background: linear-gradient(135deg, rgba(168, 42, 26, 0.94), rgba(102, 22, 14, 0.96));
-  border: 1.5px solid rgba(250, 194, 118, 0.65);
-  box-shadow: 0 10px 26px rgba(132, 24, 14, 0.45);
-  color: #fff6e5;
+@keyframes titleEerieGlow {
+  0%, 92%, 100% { opacity: 0.98; text-shadow: 0 0 26px rgba(158, 22, 14, 0.6), 0 5px 18px rgba(0, 0, 0, 0.95); }
+  94% { opacity: 0.72; text-shadow: 0 0 40px rgba(214, 34, 20, 0.9), 0 5px 18px rgba(0, 0, 0, 0.95); }
+  96% { opacity: 0.95; }
 }
 
-.menu-mode-btn.coop {
-  background: linear-gradient(135deg, rgba(32, 92, 74, 0.9), rgba(18, 52, 42, 0.95));
-  border: 1.5px solid rgba(116, 232, 182, 0.52);
-  box-shadow: 0 10px 26px rgba(16, 58, 44, 0.38);
-  color: #e6fff4;
+.horror-sub {
+  margin-top: 6px;
+  font-size: 0.84rem;
+  color: rgba(216, 202, 182, 0.76);
+  line-height: 1.55;
+  max-width: 390px;
 }
 
-.menu-mode-icon {
-  font-size: 1.75rem;
-  line-height: 1;
-  flex-shrink: 0;
+.horror-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
 }
 
-.menu-mode-text {
+.horror-menu-item {
+  position: relative;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-left: 2px solid rgba(180, 56, 38, 0.25);
+  padding: 9px 14px 9px 18px;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  color: #e6d7bd;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
 }
 
-.menu-mode-text strong {
-  font-size: 1.05rem;
-  font-weight: 700;
+.horror-menu-item:hover:not(:disabled) {
+  transform: translateX(8px);
+  border-left-color: #df3b28;
+  background: linear-gradient(90deg, rgba(132, 22, 14, 0.34), transparent 90%);
+  color: #fff6e6;
 }
 
-.menu-mode-text small {
-  font-size: 0.78rem;
-  opacity: 0.85;
+.horror-menu-item.primary {
+  border-left: 3px solid #c93220;
+  background: linear-gradient(90deg, rgba(120, 20, 12, 0.26), transparent 85%);
+}
+
+.horror-menu-item.primary .hm-label {
+  color: #ffe7c2;
+  text-shadow: 0 0 16px rgba(214, 48, 28, 0.52);
+}
+
+.horror-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.hm-label {
+  font-family: 'IannnnnBAT', var(--font-display);
+  font-size: 2.15rem;
+  line-height: 1.02;
+  letter-spacing: 0.03em;
+}
+
+.hm-hint {
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  color: rgba(198, 182, 160, 0.72);
 }
 
 .menu-coop-drawer {
-  padding: 12px;
-  border-radius: 8px;
-  background: rgba(14, 30, 24, 0.75);
-  border: 1px solid rgba(110, 224, 174, 0.35);
+  width: 100%;
+  margin: 4px 0 6px 12px;
+  padding: 12px 14px;
+  background: rgba(12, 8, 8, 0.84);
+  border-left: 2px solid rgba(208, 62, 42, 0.72);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.menu-coop-host-btn {
-  width: 100%;
-  padding: 9px 12px;
-  font-size: 0.88rem;
+.horror-sub-btn {
+  padding: 8px 12px;
+  background: rgba(34, 18, 16, 0.86);
+  border: 1px solid rgba(206, 134, 88, 0.38);
+  color: #f3e4cb;
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.horror-sub-btn.primary {
+  background: rgba(132, 24, 16, 0.85);
+  border-color: rgba(235, 118, 92, 0.65);
+  color: #fff3df;
+}
+
+.horror-sub-btn:hover:not(:disabled) {
+  background: rgba(164, 34, 22, 0.92);
+  border-color: #f09c6e;
 }
 
 .menu-coop-join-row {
@@ -3009,22 +3093,53 @@ body.is-touch .coop-chat-box {
 .menu-coop-join-row .coop-code-input {
   flex: 1;
   width: auto;
+  border-radius: 2px;
 }
 
-.main-menu-secondary {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(226, 185, 128, 0.16);
+.horror-menu-divider {
+  width: 72%;
+  height: 1px;
+  margin: 8px 0 6px;
+  background: linear-gradient(90deg, rgba(196, 62, 42, 0.45), transparent);
 }
 
-@media (max-width: 520px) {
-  .main-menu-shell {
-    padding: 20px 16px 18px;
+.horror-menu-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding-left: 4px;
+}
+
+.horror-link-btn {
+  background: transparent;
+  border: none;
+  color: rgba(212, 196, 174, 0.76);
+  font-family: 'IannnnnBAT', var(--font-display);
+  font-size: 1.55rem;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  padding: 2px 4px;
+  transition: color 0.15s ease, text-shadow 0.15s ease;
+}
+
+.horror-link-btn:hover {
+  color: #ffcf96;
+  text-shadow: 0 0 12px rgba(214, 48, 28, 0.65);
+}
+
+@media (max-width: 640px) {
+  .main-menu-topbar {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    justify-content: flex-end;
   }
-  .main-menu-secondary {
-    grid-template-columns: 1fr;
+  .main-menu-rail {
+    padding: 68px 20px 24px;
+    justify-content: flex-start;
+  }
+  .hm-label {
+    font-size: 1.85rem;
   }
 }
 
