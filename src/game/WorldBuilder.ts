@@ -439,16 +439,17 @@ export class WorldBuilder {
     upperCeiling.position.set(0, upperCeilY + 0.08, -4.6);
     scene.add(upperCeiling);
 
-    // Towering 2nd-story Thai gable roof slopes
+    // Fallback procedural 2nd-story gable roof (automatically hidden once real Wat Hongsaram twin-gable terracotta roof GLB loads!)
+    const proceduralRoofGroup = new THREE.Group();
     const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.26, 20.0), roofMat);
     leftSlope.position.set(-5.6, upperCeilY + 2.3, -3.2);
     leftSlope.rotation.z = 0.39;
-    scene.add(leftSlope);
+    proceduralRoofGroup.add(leftSlope);
 
     const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.26, 20.0), roofMat);
     rightSlope.position.set(5.6, upperCeilY + 2.3, -3.2);
     rightSlope.rotation.z = -0.39;
-    scene.add(rightSlope);
+    proceduralRoofGroup.add(rightSlope);
 
     // Front & Back triangular Thai wooden gables (หน้าจั่วไม้สัก)
     const gableShape = new THREE.Shape();
@@ -461,7 +462,8 @@ export class WorldBuilder {
     frontGable.position.set(0, upperCeilY, 3.28);
     const backGable = new THREE.Mesh(gableGeo, darkBeamMat);
     backGable.position.set(0, upperCeilY, -13.3);
-    scene.add(frontGable, backGable);
+    proceduralRoofGroup.add(frontGable, backGable);
+    scene.add(proceduralRoofGroup);
 
     // Porch roof & wooden pillars (Floor 1 front porch)
     const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.18, 3.6), roofMat);
@@ -631,6 +633,7 @@ export class WorldBuilder {
       holyBowlPropModel,
       mirrorPropModel,
       powderPropModel,
+      thaiTwinRoofModel,
     ] = await Promise.all([
       this.loadNormalized('assets/models/spirit_house.glb', 2.45),
       this.loadNormalized('assets/models/banana_tree.glb', 3.4),
@@ -662,7 +665,25 @@ export class WorldBuilder {
       this.loadNormalized('assets/models/holy_bowl.glb', 0.2),
       this.loadNormalized('assets/models/hand_mirror.glb', 0.3),
       this.loadNormalized('assets/models/powder_sack.glb', 0.24),
+      this.loader
+        .loadAsync('assets/models/thai_twin_roof.glb')
+        .then((gltf) => gltf.scene)
+        .catch(() => null),
     ]);
+
+    // 0. Authentic Wat Hongsaram Twin-Gable Thai Terracotta Roof crowning the 2-Story Haunted Mansion!
+    if (thaiTwinRoofModel) {
+      thaiTwinRoofModel.position.set(0, upperCeilY - 0.36, -4.95);
+      thaiTwinRoofModel.scale.set(1.22, 0.86, 1.16);
+      thaiTwinRoofModel.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = false;
+          c.receiveShadow = false;
+        }
+      });
+      scene.add(thaiTwinRoofModel);
+      proceduralRoofGroup.visible = false;
+    }
 
     // 1. Spirit House (ศาลพระภูมิเก่าหน้าบ้าน — กด E ไหว้เรียกขวัญได้!)
     if (spiritModel) {
@@ -1455,6 +1476,40 @@ export class WorldBuilder {
       templeGroup.add(chedi);
     }
 
+    // 7. Full Historic Wat Hongsaram Monk's Residence (streamed asynchronously so boot stays instant!)
+    const houseLandmarkGroup = new THREE.Group();
+    scene.add(houseLandmarkGroup);
+    this.loader.load(
+      'assets/models/thai_monk_residence.glb',
+      (gltf) => {
+        const baseRes = gltf.scene;
+        baseRes.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = false;
+            c.receiveShadow = false;
+          }
+        });
+
+        // Map #2: Towering Abandoned Wat Hongsaram Monk's Residence (กุฏิร้างวัดหงษาราม) beside the temple courtyard!
+        const templeKuti = baseRes.clone();
+        templeKuti.position.set(-22.8, 0, 4.5);
+        templeKuti.rotation.y = Math.PI * 0.36;
+        templeKuti.scale.setScalar(0.92);
+        templeGroup.add(templeKuti);
+
+        // Map #1: Eerie Neighboring Abandoned Thai Stilt House (เรือนร้างท้ายสวน) lurking in the banana grove mist!
+        const neighborHouse = baseRes.clone();
+        neighborHouse.position.set(24.5, 0, -3.5);
+        neighborHouse.rotation.y = -Math.PI * 0.42;
+        neighborHouse.scale.setScalar(0.88);
+        houseLandmarkGroup.add(neighborHouse);
+      },
+      undefined,
+      () => {
+        // Optional landmark fallback if network fails
+      }
+    );
+
     const houseDoorLabels: Record<string, string> = {};
     for (const d of doors) {
       houseDoorLabels[d.id] = d.label;
@@ -1474,6 +1529,7 @@ export class WorldBuilder {
     const setActiveMap = (mapId: MapId): void => {
       const isTemple = mapId === 'temple';
       templeGroup.visible = isTemple;
+      houseLandmarkGroup.visible = !isTemple;
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.setHex(isTemple ? 0x09060d : 0x06090e);
       }
