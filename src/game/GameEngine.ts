@@ -462,7 +462,12 @@ export class GameEngine {
         this.exorcismDone = done;
         this.updateExorcismHud();
       },
-      onChat: (sender, text, isLocal) => this.appendCoopChat(sender, text, isLocal),
+      onChat: (sender, text, isLocal) => {
+        this.appendCoopChat(sender, text, isLocal);
+        if (!isLocal && this.net.isHost()) {
+          this.handleVoiceTranscript(text.toLowerCase());
+        }
+      },
       onVerdict: (guessedGhostId, senderName) => {
         if (this.state.phase === 'playing' || this.state.phase === 'journal') {
           this.state.selectedGhostGuess = guessedGhostId;
@@ -970,7 +975,7 @@ export class GameEngine {
     this.elHudHubCoins.classList.toggle('hidden', !inHub);
     this.elBtnHudHubMenu.classList.toggle('hidden', !inHub);
     this.elHudCoopPill.classList.toggle('hidden', !coopOnline || !active3d);
-    this.elCoopChatBox.classList.toggle('hidden', !coopOnline || !active3d);
+    this.elCoopChatBox.classList.toggle('hidden', !(inPlay || (coopOnline && inHub)));
     this.elSpectatorBanner.classList.toggle('hidden', !inPlay || !this.isSpectator);
     if (!inPlay) {
       this.elColdOverlay.classList.remove('active');
@@ -1580,6 +1585,7 @@ export class GameEngine {
       this.elCoopChatInput.value = '';
       this.elCoopChatInput.blur();
       this.net.sendChat(this.profileMgr.profile.playerName, text);
+      this.handleVoiceTranscript(text.toLowerCase());
     });
 
     document.querySelectorAll<HTMLButtonElement>('.coop-quick-btn').forEach((btn) => {
@@ -1818,7 +1824,7 @@ export class GameEngine {
     const active3d = this.state.phase === 'hub' || this.state.phase === 'playing';
     this.elBtnHubCopyInvite.classList.toggle('hidden', !connected || this.state.phase !== 'hub');
     this.elHudCoopPill.classList.toggle('hidden', !connected || !active3d);
-    this.elCoopChatBox.classList.toggle('hidden', !connected || !active3d);
+    this.elCoopChatBox.classList.toggle('hidden', !(this.state.phase === 'playing' || (connected && this.state.phase === 'hub')));
     if (!connected) {
       this.clearAllRemoteAvatars();
       this.restoreNpcFriendsVisibility();
@@ -2569,8 +2575,7 @@ export class GameEngine {
 
       if (
         e.code === 'KeyT' &&
-        this.net.isConnected() &&
-        (this.state.phase === 'hub' || this.state.phase === 'playing')
+        (this.state.phase === 'playing' || (this.net.isConnected() && this.state.phase === 'hub'))
       ) {
         e.preventDefault();
         if (document.pointerLockElement === this.canvas) {
