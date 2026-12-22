@@ -117,6 +117,33 @@ export class GameEngine {
   private playerRoom: RoomId = 'yard';
   private stepTimer = 0;
   private isSprinting = false;
+  private stamina = 100;
+  private staminaExhausted = false;
+  private exhaustBreathCooldown = 0;
+
+  // Bonus Objectives (3 random per night for extra merit coins)
+  private bonusObjectives: { id: string; label: string; done: boolean }[] = [];
+  private toolsPlacedInHaunted = 0;
+
+  // Optional Exorcism Phase (after identifying ghost correctly, x2 reward!)
+  private exorcismActive = false;
+  private exorcismStep = 0;
+  private exorcismDone = false;
+  private exorcismCooldown = 0;
+
+  // Dynamically injected upgrade HUD elements (no index.html/style.css edit needed!)
+  private elStaminaWrap: HTMLDivElement | null = null;
+  private elStaminaFill: HTMLDivElement | null = null;
+  private elObjectivesBox: HTMLDivElement | null = null;
+  private elExorcismBanner: HTMLDivElement | null = null;
+  private elExorcismChoiceModal: HTMLDivElement | null = null;
+  private elSoundEdges: Record<'top' | 'bottom' | 'left' | 'right', HTMLDivElement> | null = null;
+  private soundEdgeTimers: Record<'top' | 'bottom' | 'left' | 'right', number> = {
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  };
   private mirrorHeldRight = false;
   private mirrorToggleTool = false;
   private mobileMirrorActive = false;
@@ -182,6 +209,8 @@ export class GameEngine {
       | 'wardrobe'
       | 'buddha_altar'
       | 'pickup_tool'
+      | 'table_pickup'
+      | 'exorcism_spot'
       | 'monk_guide'
       | 'tamnak_shop'
       | 'tamnak_board'
@@ -404,6 +433,29 @@ export class GameEngine {
       onPlayerFallen: (msg) => this.spawnFallenBody(msg),
       onRemoteVoiceStream: (peerId, stream) => this.audio.attachRemoteVoice(peerId, stream),
       onRemoteVoiceClosed: (peerId) => this.audio.removeRemoteVoice(peerId),
+      onTablePickup: (itemId) => {
+        const item = this.tools.pickUpFromTable(itemId, true);
+        if (item) {
+          this.showToast(`เพื่อนหยิบ${item.label}จากโต๊ะไปแล้ว`, false);
+        }
+      },
+      onRadioToggle: (isOn) => {
+        if (this.world) {
+          this.world.radioOn = isOn;
+          this.showToast(isOn ? 'เพื่อนเปิดวิทยุโบราณ' : 'เพื่อนปิดวิทยุโบราณแล้ว', false);
+        }
+      },
+      onGhostRoomShift: (roomId) => {
+        this.ghostCtrl.setHauntedRoomById(roomId);
+        this.showToast('อากาศในเรือนเปลี่ยนทิศ... วิญญาณอาจย้ายห้องสิงแล้ว!', true);
+        this.addLog('สัมผัสได้ว่าวิญญาณย้ายห้องสิง');
+      },
+      onExorcismUpdate: (active, step, done) => {
+        this.exorcismActive = active;
+        this.exorcismStep = step;
+        this.exorcismDone = done;
+        this.updateExorcismHud();
+      },
       onChat: (sender, text, isLocal) => this.appendCoopChat(sender, text, isLocal),
       onVerdict: (guessedGhostId, senderName) => {
         if (this.state.phase === 'playing' || this.state.phase === 'journal') {
@@ -493,6 +545,7 @@ export class GameEngine {
       this.elLoading.textContent = msg;
       this.elBootLoadingStatus.textContent = msg;
     };
+    this.initUpgradeHud();
     this.world = await this.worldBuilder.build(this.scene, setLoadMsg);
     this.applySettings();
     setLoadMsg('กำลังเตรียมตะเกียงน้ำมันและอัญเชิญดวงวิญญาณ...');
@@ -804,8 +857,27 @@ export class GameEngine {
               extraYant: loadout.extraYant + charms.bonusYant + stash.extraYant,
               evidenceSpeedMult: loadout.evidenceSpeedMult * charms.evidenceSpeedMult,
               blessedOil: stash.blessedOil > 0,
-            }
+            },
+        {
+          tablePos: this.world.submitTablePos,
+          spawnOnTable: !tutorialMode,
+        }
       );
+
+      // Reset Stamina, Bonus Objectives & Exorcism Phase for the new night
+      this.stamina = 100;
+      this.staminaExhausted = false;
+      this.exhaustBreathCooldown = 0;
+      this.toolsPlacedInHaunted = 0;
+      this.exorcismActive = false;
+      this.exorcismStep = 0;
+      this.exorcismDone = false;
+      this.exorcismCooldown = 0;
+      this.rollBonusObjectives(tutorialMode);
+      this.updateExorcismHud();
+      if (this.elExorcismChoiceModal) {
+        this.elExorcismChoiceModal.classList.add('hidden');
+      }
       this.ghostCtrl.tutorialSafeMode = tutorialMode;
       this.ghostCtrl.configureRun(
         diff.huntDurationSec,
@@ -859,7 +931,7 @@ export class GameEngine {
           if (this.tools.blessedOilActive) perks.push('🪔 น้ำมันเสก');
           const perkSuffix = perks.length > 0 ? ` • พกติดตัว: ${perks.join(' ')}` : '';
           this.showToast(
-            `${mapDef.icon} ${mapDef.name} (2 ชั้น) • ${diff.name} (${diff.badge})${perkSuffix}`,
+            `${mapDef.icon} ${mapDef.name} • ${diff.name} (${diff.badge})${perkSuffix} — หยิบของขลังจากโต๊ะหน้าบ้านได้เลย!`,
             false
           );
         }
@@ -1057,6 +1129,9 @@ export class GameEngine {
   private async askOuija(question: 'near' | 'room' | 'evidence' | 'reveal'): Promise<void> {
     if (this.ouijaBroken || this.ouijaBusy) return;
     this.ouijaUses++;
+    if (!this.ouijaBroken) {
+      this.completeBonusObjective('ouija_safe');
+    }
 
     // Modest upfront chill; bulk of fear builds gradually during spelling & sitting!
     this.sanity = Math.max(4, this.sanity - 4);
@@ -1436,6 +1511,11 @@ export class GameEngine {
 
     this.elSubmitVerdict.addEventListener('click', () => {
       if (!this.state.selectedGhostGuess) return;
+      const isCorrectGuess = this.state.selectedGhostGuess === this.state.ghostId;
+      if (!this.isTutorial && isCorrectGuess && !this.exorcismActive && !this.exorcismDone && this.elExorcismChoiceModal) {
+        this.elExorcismChoiceModal.classList.remove('hidden');
+        return;
+      }
       if (this.net.isConnected()) {
         this.net.send({
           type: 'verdict',
@@ -2597,9 +2677,13 @@ export class GameEngine {
           if (this.net.isConnected()) {
             this.net.send({ type: 'tool_placed', tool: 'incense', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
           }
+          if (targetRoom === this.ghostCtrl.hauntedRoom.id) {
+            this.toolsPlacedInHaunted++;
+            if (this.toolsPlacedInHaunted >= 2) this.completeBonusObjective('place_two');
+          }
           if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
-          this.showToast('ธูปหมดแล้ว!', false);
+          this.showToast('ธูปหมดแล้ว! (ลองเช็กบนโต๊ะหน้าบ้าน)', false);
         }
         break;
       }
@@ -2610,9 +2694,13 @@ export class GameEngine {
           if (this.net.isConnected()) {
             this.net.send({ type: 'tool_placed', tool: 'holy_water', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
           }
+          if (targetRoom === this.ghostCtrl.hauntedRoom.id) {
+            this.toolsPlacedInHaunted++;
+            if (this.toolsPlacedInHaunted >= 2) this.completeBonusObjective('place_two');
+          }
           if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
-          this.showToast('ไม่มีขันน้ำมนต์เหลือแล้ว!', false);
+          this.showToast('ไม่มีขันน้ำมนต์เหลือแล้ว! (ลองเช็กบนโต๊ะหน้าบ้าน)', false);
         }
         break;
       }
@@ -2641,6 +2729,8 @@ export class GameEngine {
           this.elHuntOverlay.classList.remove('active');
           this.showToast('คุณชูผ้ายันต์ท่องคาถา! วิญญาณร้ายกรีดร้องถอยหนี ประตูหน้าปลดล็อกแล้ว!', false);
           this.addLog('ใช้ผ้ายันต์ขับไล่ผีขณะออกล่าสำเร็จ');
+          this.completeBonusObjective('repel_hunt');
+          this.triggerHaptic([40, 30, 80]);
         } else if (this.tools.placeYant(placePos)) {
           this.audio.playRitualChime();
           this.showToast('วางผ้ายันต์ลงพื้นเพื่อกางเขตป้องกันอาถรรพ์แล้ว', false);
@@ -2739,6 +2829,9 @@ export class GameEngine {
       this.addLog('บริกรรมคาถาสะกดวิญญาณลงหม้อแม่นาค (ผีสงบ 45 วิ)');
     } else if (this.currentInteractTarget.type === 'radio') {
       this.world.radioOn = !this.world.radioOn;
+      if (this.net.isConnected()) {
+        this.net.send({ type: 'radio_toggle', isOn: this.world.radioOn });
+      }
       this.audio.playRitualChime();
       this.showToast(
         this.world.radioOn ? 'เปิดวิทยุทรานซิสเตอร์เก่า...' : 'ปิดวิทยุทรานซิสเตอร์เก่าแล้ว',
@@ -2827,6 +2920,19 @@ export class GameEngine {
         friend.lineIndex++;
         this.showToast(line, false);
       }
+    } else if (this.currentInteractTarget.type === 'table_pickup' && this.currentInteractTarget.id) {
+      const picked = this.tools.pickUpFromTable(this.currentInteractTarget.id, false);
+      if (picked) {
+        this.audio.playRitualChime();
+        this.triggerHaptic(25);
+        this.showToast(`หยิบ${picked.label}จากบนโต๊ะเข้าย่ามแล้ว (+${picked.amount})`, false);
+        if (this.net.isConnected()) {
+          this.net.send({ type: 'table_pickup', itemId: picked.id });
+        }
+        this.updateHotbarUI();
+      }
+    } else if (this.currentInteractTarget.type === 'exorcism_spot') {
+      this.performExorcismStep();
     } else if (this.currentInteractTarget.type === 'submit_table') {
       this.openJournal();
     }
@@ -3075,9 +3181,11 @@ export class GameEngine {
     document.getElementById('slot-sub-2')!.textContent = `เหลือ ${this.tools.counts.holy_water}`;
     document.getElementById('slot-sub-3')!.textContent = `เหลือ ${this.tools.counts.powder}`;
     document.getElementById('slot-sub-4')!.textContent =
-      this.mirrorHeldRight || this.mirrorToggleTool || this.mobileMirrorActive
-        ? 'กำลังส่อง'
-        : 'ส่องวิญญาณ';
+      this.tools.counts.mirror <= 0
+        ? 'อยู่บนโต๊ะ'
+        : this.mirrorHeldRight || this.mirrorToggleTool || this.mobileMirrorActive
+          ? 'กำลังส่อง'
+          : 'ส่องวิญญาณ';
     document.getElementById('slot-sub-5')!.textContent = `เหลือ ${this.tools.counts.yant}`;
 
     const useLabels: Record<ToolId, string> = {
@@ -3139,7 +3247,27 @@ export class GameEngine {
           rewardNote: 'เบี้ยแก้ต้อนรับจากหลวงพี่',
         }
       : this.profileMgr.recordNightResult(outcome, isCorrect, actualGhost.id);
-    const { newlyDiscovered, earnedCoins, rewardNote } = rewardResult;
+    let { newlyDiscovered, earnedCoins, rewardNote } = rewardResult;
+    let bonusCoins = 0;
+    const completedObjs = this.bonusObjectives.filter((o) => o.done).length;
+    if (!wasTutorial && completedObjs > 0) {
+      bonusCoins += completedObjs * 15;
+    }
+    if (!wasTutorial && isCorrect && this.exorcismDone) {
+      bonusCoins += earnedCoins; // Double base reward for completing Exorcism!
+      rewardNote = `${rewardNote} + สะกดวิญญาณสำเร็จ (×2!)`;
+    }
+    if (bonusCoins > 0) {
+      this.profileMgr.profile.meritCoins += bonusCoins;
+      this.profileMgr.save();
+      earnedCoins += bonusCoins;
+      if (completedObjs > 0) {
+        rewardNote = `${rewardNote} + ภารกิจรอง ${completedObjs}/3`;
+      }
+    }
+    this.exorcismActive = false;
+    this.updateExorcismHud();
+    if (this.elExorcismChoiceModal) this.elExorcismChoiceModal.classList.add('hidden');
     this.renderLobbyUI();
 
     const badge = document.getElementById('result-badge')!;
@@ -3267,17 +3395,42 @@ export class GameEngine {
 
     const isMoving =
       !this.hidingWardrobe && (Math.abs(moveF) > 0.05 || Math.abs(moveR) > 0.05);
+    const hasMirror = this.tools.counts.mirror > 0;
     const isUsingMirror =
+      hasMirror &&
       !this.hidingWardrobe &&
       (this.mirrorHeldRight ||
         this.mobileMirrorActive ||
         (this.tools.activeTool === 'mirror' && this.mirrorToggleTool));
 
-    const sprinting =
+    const wantsSprint =
       isMoving &&
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || joyMag > 0.88) &&
       !isUsingMirror;
+    const sprinting = wantsSprint && !this.staminaExhausted && this.stamina > 1;
     this.isSprinting = sprinting;
+
+    if (sprinting) {
+      this.stamina = Math.max(0, this.stamina - 25 * dt);
+      if (this.stamina <= 0.5) {
+        this.staminaExhausted = true;
+        this.audio.play('breathing', 0.6);
+        this.triggerHaptic(35);
+      }
+    } else {
+      this.stamina = Math.min(100, this.stamina + (this.staminaExhausted ? 15 : 20) * dt);
+      if (this.staminaExhausted && this.stamina >= 28) {
+        this.staminaExhausted = false;
+      }
+    }
+    if (this.staminaExhausted) {
+      this.exhaustBreathCooldown -= dt;
+      if (this.exhaustBreathCooldown <= 0) {
+        this.exhaustBreathCooldown = 2.6;
+        this.audio.play('breathing', 0.5);
+      }
+    }
+    this.updateStaminaHud();
 
     if (this.hidingWardrobe) {
       this.playerPos.copy(this.hidingWardrobe.hidePos);
@@ -3481,6 +3634,8 @@ export class GameEngine {
         | 'wardrobe'
         | 'buddha_altar'
         | 'pickup_tool'
+        | 'table_pickup'
+        | 'exorcism_spot'
         | 'monk_guide'
         | 'tamnak_shop'
         | 'tamnak_board'
@@ -3540,8 +3695,41 @@ export class GameEngine {
       interactables.push(this.world.monkGuide);
     }
 
+    // Exorcism Ritual Spot (when Exorcism Phase is active inside Haunted Room!)
+    if (this.exorcismActive && !this.exorcismDone && this.playerRoom === this.ghostCtrl.hauntedRoom.id) {
+      const distHaunt = Math.hypot(
+        this.playerPos.x - this.ghostCtrl.hauntedRoom.centerX,
+        this.playerPos.z - this.ghostCtrl.hauntedRoom.centerZ
+      );
+      if (distHaunt < 3.4) {
+        this.setInteractTarget({
+          type: 'exorcism_spot',
+          prompt: this.isTouchDevice
+            ? `แตะปุ่ม "สะกดผี" ทำพิธีขั้นที่ ${this.exorcismStep + 1}/3`
+            : `[E] บริกรรมคาถาสะกดวิญญาณ (ขั้นที่ ${this.exorcismStep + 1}/3)`,
+          shortLabel: `สะกดผี ${this.exorcismStep + 1}/3`,
+        });
+        return;
+      }
+    }
+
     // Floor-1 proximity interactables (never trigger through Floor 2 floorboards!)
     if (this.playerFloorBase < 1.8) {
+      // Prioritize unpicked occult items resting on the camp table!
+      const nearestPickup = this.tools.getNearestTablePickup(this.playerPos, 2.7);
+      if (nearestPickup) {
+        const rem = this.tools.getRemainingTablePickupsCount();
+        this.setInteractTarget({
+          type: 'table_pickup',
+          id: nearestPickup.id,
+          prompt: this.isTouchDevice
+            ? `แตะ "หยิบของ" — ${nearestPickup.label} (บนโต๊ะเหลือ ${rem} อย่าง)`
+            : `[E] หยิบ${nearestPickup.label}จากบนโต๊ะ (+${nearestPickup.amount}) • [J] สมุดบันทึก`,
+          shortLabel: 'หยิบของ',
+        });
+        return;
+      }
+
       // Check proximity to camp submit table
       const distTable = Math.hypot(
         this.playerPos.x - this.world.submitTablePos.x,
@@ -4210,6 +4398,7 @@ export class GameEngine {
             this.audio.play('energy_pulse', 0.65);
             this.showToast(msg, true);
             this.addLog(logEntry);
+            this.completeBonusObjective('evidence_tool');
           }
         );
 
@@ -4294,15 +4483,30 @@ export class GameEngine {
                 this.startJumpscare();
               },
               onHuntStateChange: (hunting) => {
+                const wasHunting = this.state.isHunting;
                 this.state.isHunting = hunting;
                 if (hunting) {
                   this.isBetweenLegs = false;
                   this.elBtnMobileLegs.classList.remove('active');
+                  this.triggerHaptic([80, 60, 120]);
+                } else if (wasHunting && !this.isJumpscaring && !this.isFainting) {
+                  this.completeBonusObjective('repel_hunt');
                 }
                 this.elHuntOverlay.classList.toggle('active', hunting);
               },
+              onSoundCue: (wx, wz, intensity) => this.flashSoundDirection(wx, wz, intensity),
+              onRoomShift: (newRoom) => {
+                this.showToast('ลมเย็นเปลี่ยนทิศ... วิญญาณอาจย้ายห้องสิงในเรือนแล้ว!', true);
+                this.addLog(`สัมผัสได้ว่าวิญญาณย้ายห้องสิง`);
+                if (this.net.isHost()) {
+                  this.net.send({ type: 'ghost_room_shift', roomId: newRoom.id });
+                }
+              },
+              onHaptic: (pattern) => this.triggerHaptic(pattern),
             },
-            playerTalking
+            playerTalking || this.staminaExhausted,
+            diffCfg.id === 'hard' || diffCfg.id === 'nightmare',
+            [...this.net.players.values()].filter((p) => p.id !== this.net.localId)
           );
 
           if (this.net.isHost()) {
@@ -4343,6 +4547,13 @@ export class GameEngine {
         this.ghostCtrl.isHunting,
         inHauntedRoom
       );
+      if (this.ghostCtrl.spiritOrbsGroup.visible) {
+        this.completeBonusObjective('mirror_sight');
+      }
+      if (this.exorcismCooldown > 0) {
+        this.exorcismCooldown = Math.max(0, this.exorcismCooldown - dt);
+      }
+      this.updateSoundEdges(dt);
       this.updateHotbarUI();
       this.updateHudCounters();
     } else if (this.state.phase === 'ouija') {
@@ -4381,4 +4592,366 @@ export class GameEngine {
 
     this.renderer.render(this.scene, this.camera);
   };
+
+  // --- UPGRADE SYSTEMS: Stamina HUD, Bonus Objectives, Exorcism Phase, Visual Sound & Haptics ---
+  private triggerHaptic(pattern: number | number[]): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore on unsupported browsers
+    }
+  }
+
+  private initUpgradeHud(): void {
+    if (document.getElementById('upgrade-hud-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'upgrade-hud-styles';
+    style.textContent = `
+      #stamina-bar-wrap {
+        position: fixed;
+        bottom: 92px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(210px, 48vw);
+        height: 7px;
+        background: rgba(12, 10, 9, 0.72);
+        border: 1px solid rgba(226, 162, 74, 0.35);
+        border-radius: 999px;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 24;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      #stamina-bar-wrap.visible { opacity: 1; }
+      #stamina-bar-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #e2a24a, #7fe3a8);
+        transition: width 0.08s linear;
+      }
+      #stamina-bar-wrap.exhausted #stamina-bar-fill {
+        background: linear-gradient(90deg, #d4372c, #ff7a59);
+      }
+      #bonus-objectives-panel {
+        position: fixed;
+        top: 136px;
+        left: 14px;
+        width: min(245px, 44vw);
+        background: rgba(14, 10, 9, 0.76);
+        border: 1px solid rgba(226, 162, 74, 0.28);
+        border-radius: 8px;
+        padding: 8px 10px;
+        color: #f3e4cb;
+        font-size: 0.74rem;
+        line-height: 1.35;
+        pointer-events: none;
+        z-index: 22;
+      }
+      #bonus-objectives-panel .obj-title {
+        font-weight: 700;
+        color: #f2c96b;
+        margin-bottom: 4px;
+        font-size: 0.76rem;
+      }
+      #bonus-objectives-panel .obj-item.done {
+        color: #7ee3a6;
+        text-decoration: line-through;
+        opacity: 0.82;
+      }
+      #exorcism-banner {
+        position: fixed;
+        top: 52px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(66, 14, 12, 0.92);
+        border: 1px solid rgba(255, 198, 92, 0.75);
+        color: #ffe9be;
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        z-index: 28;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      #exorcism-choice-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(6, 4, 4, 0.82);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 95;
+        padding: 16px;
+      }
+      #exorcism-choice-modal.hidden { display: none !important; }
+      .exorcism-card {
+        max-width: 420px;
+        width: 100%;
+        background: #17100e;
+        border: 1px solid rgba(242, 201, 107, 0.55);
+        border-radius: 12px;
+        padding: 20px;
+        color: #f6e7ce;
+        text-align: center;
+        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+      }
+      .exorcism-card h3 { margin: 0 0 8px; color: #f5ca6d; font-size: 1.15rem; }
+      .exorcism-card p { margin: 0 0 16px; font-size: 0.9rem; line-height: 1.5; color: #e2d2b8; }
+      .exorcism-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+      .exorcism-actions button {
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid rgba(242, 201, 107, 0.5);
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .exorcism-actions .btn-exorcise {
+        background: linear-gradient(135deg, #b8291e, #7a140d);
+        color: #fff2d6;
+      }
+      .exorcism-actions .btn-finish {
+        background: rgba(34, 26, 22, 0.95);
+        color: #f0dec0;
+      }
+      .sound-edge {
+        position: fixed;
+        pointer-events: none;
+        z-index: 21;
+        opacity: 0;
+        transition: opacity 0.14s ease-out;
+      }
+      .sound-edge.top { top: 0; left: 15%; right: 15%; height: 22px; background: linear-gradient(to bottom, rgba(255, 110, 72, 0.72), transparent); }
+      .sound-edge.bottom { bottom: 0; left: 15%; right: 15%; height: 22px; background: linear-gradient(to top, rgba(255, 110, 72, 0.72), transparent); }
+      .sound-edge.left { left: 0; top: 18%; bottom: 18%; width: 22px; background: linear-gradient(to right, rgba(255, 110, 72, 0.72), transparent); }
+      .sound-edge.right { right: 0; top: 18%; bottom: 18%; width: 22px; background: linear-gradient(to left, rgba(255, 110, 72, 0.72), transparent); }
+      @media (max-width: 768px) {
+        #bonus-objectives-panel { top: 112px; left: 8px; width: 175px; font-size: 0.68rem; padding: 6px 8px; }
+        #stamina-bar-wrap { bottom: 116px; }
+      }
+    `;
+    document.head.appendChild(style);
+
+    const hudRoot = document.getElementById('hud') ?? document.body;
+
+    const stWrap = document.createElement('div');
+    stWrap.id = 'stamina-bar-wrap';
+    const stFill = document.createElement('div');
+    stFill.id = 'stamina-bar-fill';
+    stWrap.appendChild(stFill);
+    hudRoot.appendChild(stWrap);
+    this.elStaminaWrap = stWrap;
+    this.elStaminaFill = stFill;
+
+    const objBox = document.createElement('div');
+    objBox.id = 'bonus-objectives-panel';
+    objBox.className = 'hidden';
+    hudRoot.appendChild(objBox);
+    this.elObjectivesBox = objBox;
+
+    const exoBanner = document.createElement('div');
+    exoBanner.id = 'exorcism-banner';
+    exoBanner.className = 'hidden';
+    hudRoot.appendChild(exoBanner);
+    this.elExorcismBanner = exoBanner;
+
+    const edges = {
+      top: document.createElement('div'),
+      bottom: document.createElement('div'),
+      left: document.createElement('div'),
+      right: document.createElement('div'),
+    };
+    (Object.keys(edges) as ('top' | 'bottom' | 'left' | 'right')[]).forEach((dir) => {
+      edges[dir].className = `sound-edge ${dir}`;
+      hudRoot.appendChild(edges[dir]);
+    });
+    this.elSoundEdges = edges;
+
+    const modal = document.createElement('div');
+    modal.id = 'exorcism-choice-modal';
+    modal.className = 'hidden';
+    modal.innerHTML = `
+      <div class="exorcism-card">
+        <h3>⚡ ระบุชนิดผีถูกต้อง! ต้องการทำพิธีสะกดวิญญาณไหม?</h3>
+        <p>เข้าไปที่ห้องผีสิงแล้วกด [E] (หรือปุ่ม "สะกดผี") บริกรรมคาถาให้ครบ 3 ขั้น เพื่อสะกดวิญญาณและรับ <strong>เบี้ยแก้คูณ 2</strong> (เสี่ยงผีพิโรธ!)</p>
+        <div class="exorcism-actions">
+          <button type="button" class="btn-exorcise" id="btn-start-exorcism">⚡ ทำพิธีสะกดผี (×2 เบี้ยแก้)</button>
+          <button type="button" class="btn-finish" id="btn-skip-exorcism">✓ จบงานรับรางวัลเลย</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    this.elExorcismChoiceModal = modal;
+
+    modal.querySelector('#btn-start-exorcism')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      this.closeJournal();
+      this.exorcismActive = true;
+      this.exorcismStep = 0;
+      this.exorcismDone = false;
+      this.updateExorcismHud();
+      this.showToast(
+        `เริ่มพิธีสะกดวิญญาณ! กลับไปที่ "${this.ghostCtrl.hauntedRoom.name}" แล้วกด [E] สะกดให้ครบ 3 ขั้น`,
+        true,
+        true
+      );
+      if (this.net.isConnected()) {
+        this.net.send({ type: 'exorcism_update', active: true, step: 0, done: false });
+      }
+    });
+
+    modal.querySelector('#btn-skip-exorcism')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      if (this.net.isConnected() && this.state.selectedGhostGuess) {
+        this.net.send({
+          type: 'verdict',
+          guessedGhostId: this.state.selectedGhostGuess,
+          senderName: this.profileMgr.profile.playerName,
+        });
+      }
+      this.finishInvestigation('submitted');
+    });
+  }
+
+  private updateStaminaHud(): void {
+    if (!this.elStaminaWrap || !this.elStaminaFill) return;
+    this.elStaminaFill.style.width = `${Math.round(this.stamina)}%`;
+    this.elStaminaWrap.classList.toggle('visible', this.stamina < 99 || this.staminaExhausted);
+    this.elStaminaWrap.classList.toggle('exhausted', this.staminaExhausted);
+  }
+
+  private rollBonusObjectives(tutorialMode: boolean): void {
+    if (tutorialMode) {
+      this.bonusObjectives = [];
+      this.renderBonusObjectives();
+      return;
+    }
+    const pool = [
+      { id: 'place_two', label: 'วางของขลังในห้องผีสิง 2 ชิ้น' },
+      { id: 'evidence_tool', label: 'พบหลักฐานจากอุปกรณ์อาคม' },
+      { id: 'mirror_sight', label: 'เห็นเงาผ่านกระจก/ลอดหว่างขา' },
+      { id: 'repel_hunt', label: 'รอดจากการออกล่าหรือใช้ผ้ายันต์ไล่' },
+      { id: 'ouija_safe', label: 'สื่อสารผ่านผีถ้วยแก้วโดยถ้วยไม่แตก' },
+    ];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    this.bonusObjectives = pool.slice(0, 3).map((o) => ({ ...o, done: false }));
+    this.renderBonusObjectives();
+  }
+
+  private completeBonusObjective(id: string): void {
+    const obj = this.bonusObjectives.find((o) => o.id === id && !o.done);
+    if (!obj) return;
+    obj.done = true;
+    this.renderBonusObjectives();
+    this.showToast(`✓ สำเร็จภารกิจรอง: ${obj.label} (+15 เบี้ยแก้)`, false);
+  }
+
+  private renderBonusObjectives(): void {
+    if (!this.elObjectivesBox) return;
+    if (this.bonusObjectives.length === 0) {
+      this.elObjectivesBox.classList.add('hidden');
+      return;
+    }
+    this.elObjectivesBox.classList.remove('hidden');
+    this.elObjectivesBox.innerHTML =
+      `<div class="obj-title">📜 ภารกิจรอง (+15 เบี้ยแก้/ข้อ)</div>` +
+      this.bonusObjectives
+        .map((o) => `<div class="obj-item${o.done ? ' done' : ''}">${o.done ? '☑' : '☐'} ${o.label}</div>`)
+        .join('');
+  }
+
+  private updateExorcismHud(): void {
+    if (!this.elExorcismBanner) return;
+    if (!this.exorcismActive || this.exorcismDone) {
+      this.elExorcismBanner.classList.add('hidden');
+      return;
+    }
+    this.elExorcismBanner.classList.remove('hidden');
+    this.elExorcismBanner.textContent = `⚡ พิธีสะกดวิญญาณ (${this.exorcismStep}/3) — ไปที่${this.ghostCtrl.hauntedRoom.name}`;
+  }
+
+  private performExorcismStep(): void {
+    if (!this.exorcismActive || this.exorcismDone || this.exorcismCooldown > 0) return;
+    this.exorcismCooldown = 2.4;
+    this.exorcismStep++;
+    this.audio.playRitualChime();
+    this.audio.play('energy_pulse', 0.85);
+    this.triggerHaptic([60, 40, 100]);
+    this.sanity = Math.max(8, this.sanity - 10);
+
+    if (this.exorcismStep >= 3) {
+      this.exorcismDone = true;
+      this.exorcismActive = false;
+      this.updateExorcismHud();
+      this.audio.play('scream', 0.9, 1.25);
+      this.showToast('เปรี้ยง!! วิญญาณร้ายถูกสะกดเรียบร้อยแล้ว! (รับเบี้ยแก้ ×2)', false, true);
+      if (this.net.isConnected()) {
+        this.net.send({ type: 'exorcism_update', active: false, step: 3, done: true });
+        if (this.state.selectedGhostGuess) {
+          this.net.send({
+            type: 'verdict',
+            guessedGhostId: this.state.selectedGhostGuess,
+            senderName: this.profileMgr.profile.playerName,
+          });
+        }
+      }
+      window.setTimeout(() => this.finishInvestigation('submitted'), 1200);
+    } else {
+      this.updateExorcismHud();
+      this.audio.play('growl', 0.85);
+      this.showToast(
+        `บริกรรมคาถาขั้นที่ ${this.exorcismStep}/3 สำเร็จ! วิญญาณกำลังดิ้นรน — กดสะกดต่อให้ครบ!`,
+        true,
+        true
+      );
+      if (this.net.isConnected()) {
+        this.net.send({ type: 'exorcism_update', active: true, step: this.exorcismStep, done: false });
+      }
+    }
+  }
+
+  private flashSoundDirection(wx: number, wz: number, intensity = 0.85): void {
+    if (!this.elSoundEdges) return;
+    const dx = wx - this.playerPos.x;
+    const dz = wz - this.playerPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.4 || dist > 22) return;
+
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+    const nx = dx / dist;
+    const nz = dz / dist;
+    const dotFwd = nx * fwdX + nz * fwdZ;
+    const dotRight = nx * rightX + nz * rightZ;
+
+    let edge: 'top' | 'bottom' | 'left' | 'right';
+    if (Math.abs(dotRight) >= Math.abs(dotFwd)) {
+      edge = dotRight > 0 ? 'right' : 'left';
+    } else {
+      edge = dotFwd > 0 ? 'top' : 'bottom';
+    }
+    this.soundEdgeTimers[edge] = Math.max(this.soundEdgeTimers[edge], 0.95);
+    this.elSoundEdges[edge].style.opacity = String(Math.min(1, 0.35 + intensity * 0.65));
+  }
+
+  private updateSoundEdges(dt: number): void {
+    if (!this.elSoundEdges) return;
+    for (const dir of ['top', 'bottom', 'left', 'right'] as const) {
+      if (this.soundEdgeTimers[dir] > 0) {
+        this.soundEdgeTimers[dir] = Math.max(0, this.soundEdgeTimers[dir] - dt);
+        if (this.soundEdgeTimers[dir] <= 0) {
+          this.elSoundEdges[dir].style.opacity = '0';
+        }
+      }
+    }
+  }
 }
