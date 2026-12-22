@@ -49,25 +49,97 @@
       <div class="wardrobe-hint">กำลังซ่อนในตู้เสื้อผ้าโบราณ — กด [E] หรือแตะ "ออกจากตู้" • ห้ามเปิดตะเกียง!</div>
     </div>
 
-    <!-- Initial 3D Loading Curtain (auto-fades straight into 3D Tamnak Pho Khru!) -->
+    <!-- Initial 3D Loading Curtain -->
     <section id="boot-loader" class="boot-loader">
       <div class="boot-loader-inner">
-        <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
+        <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้าง &amp; ศาลาวัดเก่า</p>
         <h1 class="game-title">เรือนอาถรรพ์</h1>
         <div class="boot-spinner" aria-hidden="true"></div>
-        <p id="boot-loading-status" class="loading-status">กำลังเปิดประตูตำหนักพ่อครูและเตรียมของขลัง...</p>
+        <p id="boot-loading-status" class="loading-status">กำลังเตรียมตำหนักพ่อครูและของขลัง...</p>
       </div>
     </section>
 
-    <!-- Case Board / Lobby Settings Overlay (opened via West Wall Pinboard or Menu button) -->
+    <!-- Main Game Menu Screen (Solo / Multiplayer Co-op -> enters 3D Tamnak Pho Khru Lobby) -->
+    <section id="main-menu-screen" class="screen-overlay hidden">
+      <img src="assets/textures/lobby_cover.jpg" alt="" class="title-bg-art" />
+      <div class="main-menu-shell">
+        <div class="main-menu-header">
+          <p class="title-eyebrow">บันทึกคืนวันโกน • ล่าท้าผีไทย 3D</p>
+          <h1 class="game-title main-menu-title">เรือนอาถรรพ์</h1>
+          <p class="main-menu-tagline">
+            พึ่งของขลังและพิธีกรรมความเชื่อไทย สืบหาชนิดดวงวิญญาณในเรือนร้างและศาลาวัดเก่า
+          </p>
+        </div>
+
+        <div class="main-menu-profile-bar">
+          <input
+            type="text"
+            id="menu-player-name"
+            class="lobby-name-input menu-name-input"
+            maxlength="20"
+            placeholder="ชื่อนักล่าท้าผี..."
+            value="ผู้ล่าท้าผี #1"
+          />
+          <span class="menu-pill gold" id="menu-stat-coins">🐚 60 เบี้ยแก้</span>
+          <span class="menu-pill" id="menu-stat-bestiary">📖 0/6 ตน</span>
+        </div>
+
+        <div class="main-menu-modes">
+          <button id="btn-menu-solo" class="menu-mode-btn primary" type="button">
+            <span class="menu-mode-icon">🕯️</span>
+            <span class="menu-mode-text">
+              <strong>เล่นคนเดียว</strong>
+              <small>เข้าตำหนักพ่อครูเตรียมของขลัง แล้วออกสืบสวนเดี่ยว</small>
+            </span>
+          </button>
+
+          <button id="btn-menu-coop-toggle" class="menu-mode-btn coop" type="button">
+            <span class="menu-mode-icon">🌐</span>
+            <span class="menu-mode-text">
+              <strong>เล่นหลายคน (Co-op สูงสุด 4 คน)</strong>
+              <small>สร้างห้องหรือใส่รหัสเพื่อน เพื่อนัดเจอกันในตำหนักพ่อครู</small>
+            </span>
+          </button>
+
+          <div id="menu-coop-drawer" class="menu-coop-drawer hidden">
+            <button id="btn-menu-coop-host" class="coop-btn primary menu-coop-host-btn" type="button">
+              ✨ สร้างห้องใหม่ &amp; เข้าตำหนักพ่อครูรอเพื่อน
+            </button>
+            <div class="menu-coop-join-row">
+              <input
+                type="text"
+                id="menu-coop-code-input"
+                class="coop-code-input"
+                maxlength="6"
+                placeholder="รหัส 5 ตัว"
+                autocomplete="off"
+              />
+              <button id="btn-menu-coop-join" class="coop-btn" type="button">🚪 เข้าร่วมห้องเพื่อน</button>
+            </div>
+            <div id="menu-coop-status" class="coop-status-line">
+              สร้างห้องแล้วส่งลิงก์ให้เพื่อนคลิกเข้าตำหนักพร้อมกันได้เลย
+            </div>
+          </div>
+        </div>
+
+        <div class="main-menu-secondary">
+          <button id="btn-menu-tutorial" class="btn-secondary" type="button">🙏 ฝึกกับหลวงพี่</button>
+          <button id="btn-menu-bestiary" class="btn-ghost" type="button">📖 ทำเนียบผี</button>
+          <button id="btn-menu-guide" class="btn-ghost" type="button">📜 คู่มือการเล่น</button>
+          <button id="btn-menu-settings" class="btn-ghost" type="button">⚙ ตั้งค่า</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Case Board / Pre-Hunt Setup Overlay (opened inside 3D Tamnak via West Wall Pinboard or HUD button) -->
     <section id="title-screen" class="screen-overlay hidden">
       <img src="assets/textures/lobby_cover.jpg" alt="" class="title-bg-art" />
       <div class="title-panel lobby-panel">
         <div class="lobby-header">
-          <p class="title-eyebrow">บันทึกคืนวันโกน • บ้านไม้ร้างท้ายสวนกล้วย</p>
-          <h1 class="game-title">เรือนอาถรรพ์</h1>
+          <p class="title-eyebrow">ตำหนักพ่อครู • เตรียมความพร้อมก่อนออกล่า</p>
+          <h1 class="game-title">บอร์ดคดีอาถรรพ์</h1>
           <p class="title-subtitle">
-            ก้าวเข้าสู่บ้านไม้ร้างท้ายสวนกล้วย พึ่งเพียงของขลังและพิธีกรรมความเชื่อไทยเพื่อสืบหาชนิดผีก่อนขวัญจะดับสูญ
+            เลือกสถานที่ ระดับความโหด สายของขลัง หรือชวนเพื่อนร่วมแก๊งก่อนก้าวออกจากตำหนักพ่อครู
           </p>
         </div>
 
@@ -285,7 +357,8 @@
         </div>
         <div class="hub-bar-actions">
           <span class="hub-coins-pill" id="hub-coins-pill">🐚 60 เบี้ยแก้</span>
-          <button id="btn-hub-to-menu" class="hud-mini-btn" type="button">กลับหน้าเมนู</button>
+          <button id="btn-hub-copy-invite" class="hud-mini-btn hidden" type="button">🔗 คัดลอกลิงก์ชวน</button>
+          <button id="btn-hub-to-menu" class="hud-mini-btn" type="button">กลับหน้าเมนูหลัก</button>
         </div>
       </div>
 

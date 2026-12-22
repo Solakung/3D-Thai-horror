@@ -121,7 +121,7 @@ export interface PlayerState {
 export interface MultiplayerReadyGameState {
   sessionId: string;
   maxPlayers: 4;
-  phase: 'title' | 'hub' | 'playing' | 'paused' | 'journal' | 'ouija' | 'ended';
+  phase: 'menu' | 'title' | 'hub' | 'playing' | 'paused' | 'journal' | 'ouija' | 'ended';
   elapsedSeconds: number;
   ghostId: GhostId;
   hauntedRoom: RoomId;

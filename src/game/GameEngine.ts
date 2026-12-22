@@ -200,6 +200,18 @@ export class GameEngine {
   private assetsReady = false;
 
   // DOM References
+  private elMainMenu = document.getElementById('main-menu-screen')!;
+  private elMenuNameInput = document.getElementById('menu-player-name') as HTMLInputElement;
+  private elMenuStatCoins = document.getElementById('menu-stat-coins')!;
+  private elMenuStatBestiary = document.getElementById('menu-stat-bestiary')!;
+  private elMenuCoopDrawer = document.getElementById('menu-coop-drawer')!;
+  private elMenuCoopCodeInput = document.getElementById('menu-coop-code-input') as HTMLInputElement;
+  private elMenuCoopStatus = document.getElementById('menu-coop-status')!;
+  private elBtnMenuSolo = document.getElementById('btn-menu-solo') as HTMLButtonElement;
+  private elBtnMenuCoopToggle = document.getElementById('btn-menu-coop-toggle') as HTMLButtonElement;
+  private elBtnMenuCoopHost = document.getElementById('btn-menu-coop-host') as HTMLButtonElement;
+  private elBtnMenuCoopJoin = document.getElementById('btn-menu-coop-join') as HTMLButtonElement;
+  private elBtnHubCopyInvite = document.getElementById('btn-hub-copy-invite') as HTMLButtonElement;
   private elTitle = document.getElementById('title-screen')!;
   private elHud = document.getElementById('hud')!;
   private elPause = document.getElementById('pause-overlay')!;
@@ -429,7 +441,7 @@ export class GameEngine {
     return {
       sessionId: `night-${Date.now()}`,
       maxPlayers: 4,
-      phase: 'title',
+      phase: 'menu',
       elapsedSeconds: 0,
       ghostId: picked.id,
       hauntedRoom: 'hall',
@@ -468,6 +480,10 @@ export class GameEngine {
     this.elStartBtn.disabled = true;
     this.elStartTutorialBtn.disabled = true;
     this.elEnterTamnakBtn.disabled = true;
+    this.elBtnMenuSolo.disabled = true;
+    this.elBtnMenuCoopToggle.disabled = true;
+    this.elBtnMenuCoopHost.disabled = true;
+    this.elBtnMenuCoopJoin.disabled = true;
     const setLoadMsg = (msg: string) => {
       this.elLoading.textContent = msg;
       this.elBootLoadingStatus.textContent = msg;
@@ -483,8 +499,12 @@ export class GameEngine {
     this.elStartBtn.disabled = false;
     this.elStartTutorialBtn.disabled = false;
     this.elEnterTamnakBtn.disabled = false;
+    this.elBtnMenuSolo.disabled = false;
+    this.elBtnMenuCoopToggle.disabled = false;
+    this.elBtnMenuCoopHost.disabled = false;
+    this.elBtnMenuCoopJoin.disabled = false;
 
-    // Unlock WebAudio seamlessly on first tap/click/key after auto-entering 3D Tamnak
+    // Unlock WebAudio seamlessly on first tap/click/key
     const unlockAudioOnce = () => {
       void this.audio.init().then(() => this.applySettings());
       window.removeEventListener('pointerdown', unlockAudioOnce);
@@ -495,12 +515,10 @@ export class GameEngine {
     window.addEventListener('keydown', unlockAudioOnce, { passive: true });
     window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
 
-    // Launch directly into the 3D Tamnak Pho Khru safe-house!
     this.applyActiveMap(this.profileMgr.profile.selectedMap);
-    await this.enterTamnakHub(true);
-    this.elBootLoader.classList.add('hidden');
+    this.renderLobbyUI();
 
-    // Auto-join Co-op room immediately if opened via 1-Click Invite Link (?room=XXXXX)
+    // If opened via 1-Click Invite Link (?room=XXXXX), auto-join room & enter 3D Tamnak Hub directly!
     const inviteCode = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
     if (inviteCode && inviteCode.length >= 4) {
       try {
@@ -509,6 +527,9 @@ export class GameEngine {
         // Ignore history restrictions in sandboxed frames
       }
       this.elCoopCodeInput.value = inviteCode;
+      this.elMenuCoopCodeInput.value = inviteCode;
+      await this.enterTamnakHub(true);
+      this.elBootLoader.classList.add('hidden');
       this.showToast(`กำลังเชื่อมต่อเข้าตำหนักห้องเพื่อน (${inviteCode})...`, false);
       void this.net
         .joinRoom(inviteCode, this.profileMgr.profile.playerName)
@@ -521,6 +542,10 @@ export class GameEngine {
             true
           );
         });
+    } else {
+      // Standard launch: show clean Main Menu (Solo / Multiplayer Co-op) first!
+      this.setPhase('menu');
+      this.elBootLoader.classList.add('hidden');
     }
 
     this.animate();
@@ -824,6 +849,7 @@ export class GameEngine {
     const inPlay = phase === 'playing';
     const active3d = inHub || inPlay;
 
+    this.elMainMenu.classList.toggle('hidden', phase !== 'menu');
     this.elTitle.classList.toggle('hidden', phase !== 'title');
     this.elHud.classList.toggle('hidden', !active3d);
     this.elPause.classList.toggle('hidden', phase !== 'paused');
@@ -835,6 +861,7 @@ export class GameEngine {
     // Toggle Hub-specific vs Investigation-specific HUD elements
     const coopOnline = this.net.isConnected();
     this.elTamnakHubBar.classList.toggle('hidden', !inHub);
+    this.elBtnHubCopyInvite.classList.toggle('hidden', !coopOnline || !inHub);
     this.elHudHubCoins.classList.toggle('hidden', !inHub);
     this.elBtnHudHubMenu.classList.toggle('hidden', !inHub);
     this.elHudCoopPill.classList.toggle('hidden', !coopOnline || !active3d);
@@ -1055,6 +1082,92 @@ export class GameEngine {
   }
 
   private bindUI(): void {
+    // --- Main Menu Screen (Solo / Multiplayer Co-op -> 3D Tamnak Lobby) ---
+    this.elMenuNameInput.addEventListener('input', () => {
+      const val = this.elMenuNameInput.value.trim().slice(0, 20);
+      this.elLobbyNameInput.value = this.elMenuNameInput.value;
+      this.elLobbyLocalSlotName.textContent = val || 'ผู้ล่าท้าผี #1';
+    });
+    this.elMenuNameInput.addEventListener('change', () => {
+      this.profileMgr.setPlayerName(this.elMenuNameInput.value);
+      this.renderLobbyUI();
+    });
+
+    this.elBtnMenuSolo.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      this.profileMgr.setPlayerName(this.elMenuNameInput.value);
+      if (this.net.isConnected()) {
+        this.net.disconnect(true);
+        this.clearAllRemoteAvatars();
+      }
+      await this.enterTamnakHub(false);
+    });
+
+    this.elBtnMenuCoopToggle.addEventListener('click', () => {
+      this.elMenuCoopDrawer.classList.toggle('hidden');
+    });
+
+    this.elBtnMenuCoopHost.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      this.profileMgr.setPlayerName(this.elMenuNameInput.value);
+      this.elMenuCoopStatus.textContent = 'กำลังสร้างห้อง Co-op และเปิดประตูตำหนักพ่อครู...';
+      try {
+        const code = await this.net.hostRoom(
+          this.profileMgr.profile.playerName,
+          this.profileMgr.profile.difficulty,
+          this.profileMgr.profile.selectedMap
+        );
+        await this.enterTamnakHub(false);
+        this.showToast(`เปิดห้อง Co-op (${code}) แล้ว! กด "🔗 คัดลอกลิงก์ชวน" ส่งให้เพื่อนได้เลย`, false);
+      } catch (err) {
+        this.elMenuCoopStatus.textContent =
+          err instanceof Error ? err.message : 'สร้างห้องไม่สำเร็จ ลองใหม่อีกครั้ง';
+      }
+    });
+
+    this.elBtnMenuCoopJoin.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      const code = this.elMenuCoopCodeInput.value.trim().toUpperCase();
+      if (!code) {
+        this.elMenuCoopStatus.textContent = 'กรุณากรอกรหัสห้อง 5 ตัวจากเพื่อนก่อนเข้าร่วม';
+        return;
+      }
+      this.profileMgr.setPlayerName(this.elMenuNameInput.value);
+      this.elMenuCoopStatus.textContent = `กำลังเชื่อมต่อเข้าห้อง ${code}...`;
+      try {
+        await this.net.joinRoom(code, this.profileMgr.profile.playerName);
+        this.elCoopCodeInput.value = code;
+        await this.enterTamnakHub(false);
+        this.showToast(`เข้าร่วมตำหนักห้อง ${this.net.roomCode} สำเร็จ!`, false);
+      } catch (err) {
+        this.elMenuCoopStatus.textContent =
+          err instanceof Error ? err.message : 'ไม่พบห้องดังกล่าว กรุณาตรวจสอบรหัสอีกครั้ง';
+      }
+    });
+
+    document.getElementById('btn-menu-tutorial')!.addEventListener('click', async () => {
+      if (!this.assetsReady) return;
+      this.profileMgr.setPlayerName(this.elMenuNameInput.value);
+      this.renderLobbyUI();
+      await this.audio.init();
+      this.applySettings();
+      await this.startNewNight(true, true);
+    });
+
+    document.getElementById('btn-menu-bestiary')!.addEventListener('click', () => {
+      this.renderBestiaryUI();
+      this.elBestiary.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-menu-guide')!.addEventListener('click', () => {
+      this.elGuideModal.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-menu-settings')!.addEventListener('click', () => {
+      this.syncSettingsUI();
+      this.elSettings.classList.remove('hidden');
+    });
+
     this.elStartBtn.addEventListener('click', async () => {
       if (!this.assetsReady) return;
       this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
@@ -1066,6 +1179,7 @@ export class GameEngine {
 
     this.elLobbyNameInput.addEventListener('input', () => {
       const val = this.elLobbyNameInput.value.trim().slice(0, 20);
+      this.elMenuNameInput.value = this.elLobbyNameInput.value;
       this.elLobbyLocalSlotName.textContent = val || 'ผู้ล่าท้าผี #1';
     });
 
@@ -1100,14 +1214,30 @@ export class GameEngine {
       await this.startNewNight(true, false);
     });
 
-    const openHubMenu = (e: Event) => {
+    // Inside Tamnak Hub: HUD "📋 บอร์ดคดี" opens Case Board ('title'); Hub bar "กลับหน้าเมนูหลัก" returns to Main Menu ('menu')!
+    this.elBtnHudHubMenu.addEventListener('click', (e) => {
       e.stopPropagation();
       this.hubModalOpen = false;
       this.renderLobbyUI();
       this.setPhase('title');
-    };
-    document.getElementById('btn-hub-to-menu')!.addEventListener('click', openHubMenu);
-    this.elBtnHudHubMenu.addEventListener('click', openHubMenu);
+    });
+    document.getElementById('btn-hub-to-menu')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hubModalOpen = false;
+      this.renderLobbyUI();
+      this.setPhase('menu');
+    });
+    this.elBtnHubCopyInvite.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!this.net.roomCode) return;
+      const inviteUrl = this.net.getInviteLink();
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        this.showToast(`คัดลอกลิงก์ชวนห้อง ${this.net.roomCode} แล้ว! ส่งให้เพื่อนคลิกเข้าได้ทันที`, false);
+      } catch {
+        this.showToast(`ลิงก์ชวนเพื่อน: ${inviteUrl}`, false);
+      }
+    });
 
     this.elUseElixirBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1222,7 +1352,7 @@ export class GameEngine {
       this.world.monkGuide.visible = false;
       this.elTutorialBanner.classList.add('hidden');
       this.renderLobbyUI();
-      this.setPhase('title');
+      this.setPhase('menu');
     });
 
     document.getElementById('btn-resume')!.addEventListener('click', () => {
@@ -1243,7 +1373,7 @@ export class GameEngine {
       this.world.monkGuide.visible = false;
       this.elTutorialBanner.classList.add('hidden');
       this.renderLobbyUI();
-      this.setPhase('title');
+      this.setPhase('menu');
     });
 
     document.getElementById('btn-hud-journal')!.addEventListener('click', () => {
@@ -1355,7 +1485,7 @@ export class GameEngine {
       this.world.monkGuide.visible = false;
       this.elTutorialBanner.classList.add('hidden');
       this.renderLobbyUI();
-      this.setPhase('title');
+      this.setPhase('menu');
     });
 
     // Hotbar slot click / tap support
@@ -1561,11 +1691,13 @@ export class GameEngine {
     this.elCoopDisconnectedRow.classList.toggle('hidden', connected);
     this.elCoopConnectedRow.classList.toggle('hidden', !connected);
     this.elCoopStatusLine.textContent = statusText;
+    this.elMenuCoopStatus.textContent = statusText;
     if (connected) {
       this.elCoopRoomBadge.textContent = `🌐 ห้อง ${code}`;
       this.elHudCoopPill.textContent = `🌐 ${code} • ${Math.max(1, this.net.players.size)}/4`;
     }
     const active3d = this.state.phase === 'hub' || this.state.phase === 'playing';
+    this.elBtnHubCopyInvite.classList.toggle('hidden', !connected || this.state.phase !== 'hub');
     this.elHudCoopPill.classList.toggle('hidden', !connected || !active3d);
     this.elCoopChatBox.classList.toggle('hidden', !connected || !active3d);
     if (!connected) {
@@ -1940,7 +2072,12 @@ export class GameEngine {
     if (document.activeElement !== this.elLobbyNameInput) {
       this.elLobbyNameInput.value = p.playerName;
     }
+    if (document.activeElement !== this.elMenuNameInput) {
+      this.elMenuNameInput.value = p.playerName;
+    }
     this.elLobbyLocalSlotName.textContent = p.playerName;
+    this.elMenuStatCoins.textContent = `🐚 ${p.meritCoins} เบี้ยแก้`;
+    this.elMenuStatBestiary.textContent = `📖 ${p.discoveredGhosts.length}/${GHOSTS.length} ตน`;
 
     // Stats bar
     const elCoins = document.getElementById('stat-coins');
@@ -3832,7 +3969,7 @@ export class GameEngine {
     const playerTalking = micLevel > 0.14;
     this.elBtnMicToggle.classList.toggle('mic-talking', playerTalking);
 
-    if (this.state.phase === 'title') {
+    if (this.state.phase === 'menu' || this.state.phase === 'title') {
       this.updateWeather(dt, time);
       // Slow moody cinematic orbit looking at the haunted Thai house & spirit house
       this.camera.position.set(
