@@ -48,6 +48,17 @@ export interface PlacedPowder {
   timer: number;
 }
 
+export interface TablePickupItem {
+  id: string;
+  tool: ToolId;
+  label: string;
+  amount: number;
+  picked: boolean;
+  pos: THREE.Vector3;
+  baseY: number;
+  group: THREE.Group;
+}
+
 export interface PlacedYant {
   group: THREE.Group;
   pos: THREE.Vector3;
@@ -92,15 +103,18 @@ export class OccultToolsManager {
   public placedHolyWater: PlacedHolyWater[] = [];
   public placedPowder: PlacedPowder[] = [];
   public placedYants: PlacedYant[] = [];
+  public tablePickups: TablePickupItem[] = [];
   private incenseBowlTemplate: THREE.Object3D | null = null;
   private holyBowlTemplate: THREE.Object3D | null = null;
   private worldContainer = new THREE.Group();
+  private tableContainer = new THREE.Group();
   private breathWisps: { sprite: THREE.Sprite; age: number; life: number; vx: number; vy: number; vz: number; rotSpeed: number }[] = [];
   private breathCooldown = 2.4;
   private hauntedExposureSec = 0;
 
   constructor(private scene: THREE.Scene, camera: THREE.Camera) {
     this.scene.add(this.worldContainer);
+    this.scene.add(this.tableContainer);
     this.handGroup.position.set(0.32, -0.28, -0.52);
     camera.add(this.handGroup);
 
@@ -623,27 +637,64 @@ export class OccultToolsManager {
     }
   }
 
-  public resetAll(loadout?: {
-    extraIncense: number;
-    extraHolyWater: number;
-    extraPowder?: number;
-    extraYant: number;
-    evidenceSpeedMult: number;
-    blessedOil?: boolean;
-  }): void {
+  public resetAll(
+    loadout?: {
+      extraIncense: number;
+      extraHolyWater: number;
+      extraPowder?: number;
+      extraYant: number;
+      evidenceSpeedMult: number;
+      blessedOil?: boolean;
+    },
+    options?: {
+      tablePos?: THREE.Vector3;
+      spawnOnTable?: boolean;
+    }
+  ): void {
     this.evidenceSpeedMult = loadout?.evidenceSpeedMult ?? 1.0;
     this.blessedOilActive = Boolean(loadout?.blessedOil);
     this.blessedOilShieldLeft = this.blessedOilActive ? 1 : 0;
     this.lanternLight.distance = this.blessedOilActive ? 26.0 : 19.5;
     this.lanternForwardLight.distance = this.blessedOilActive ? 32.0 : 25.0;
-    this.counts = {
-      lantern: 1,
-      incense: 3 + (loadout?.extraIncense ?? 0),
-      holy_water: 2 + (loadout?.extraHolyWater ?? 0),
-      powder: 3 + (loadout?.extraPowder ?? 0),
-      mirror: 1,
-      yant: 2 + (loadout?.extraYant ?? 0),
-    };
+
+    const totalIncense = 3 + (loadout?.extraIncense ?? 0);
+    const totalHolyWater = 2 + (loadout?.extraHolyWater ?? 0);
+    const totalPowder = 3 + (loadout?.extraPowder ?? 0);
+    const totalYant = 2 + (loadout?.extraYant ?? 0);
+
+    while (this.tableContainer.children.length > 0) {
+      this.tableContainer.remove(this.tableContainer.children[0]);
+    }
+    this.tablePickups = [];
+
+    if (options?.spawnOnTable && options.tablePos) {
+      // Player starts holding only the Oil Lantern [1]; other occult items rest on the camp table!
+      this.counts = {
+        lantern: 1,
+        incense: 0,
+        holy_water: 0,
+        powder: 0,
+        mirror: 0,
+        yant: 0,
+      };
+      this.spawnCampTablePickups(options.tablePos, {
+        incense: totalIncense,
+        holy_water: totalHolyWater,
+        powder: totalPowder,
+        mirror: 1,
+        yant: totalYant,
+      });
+    } else {
+      this.counts = {
+        lantern: 1,
+        incense: totalIncense,
+        holy_water: totalHolyWater,
+        powder: totalPowder,
+        mirror: 1,
+        yant: totalYant,
+      };
+    }
+
     this.lanternLit = true;
     this.flameAnomalyActive = false;
     this.flameExposureTimer = 0;
@@ -658,6 +709,135 @@ export class OccultToolsManager {
     this.placedPowder = [];
     this.placedYants = [];
     this.setActiveTool('lantern');
+  }
+
+  private spawnCampTablePickups(
+    tablePos: THREE.Vector3,
+    amounts: { incense: number; holy_water: number; powder: number; mirror: number; yant: number }
+  ): void {
+    const specs: {
+      id: string;
+      tool: ToolId;
+      label: string;
+      amount: number;
+      ox: number;
+      oz: number;
+      color: number;
+    }[] = [
+      { id: 'table_incense', tool: 'incense', label: 'ธูป 3 ดอก', amount: amounts.incense, ox: -0.62, oz: 0.14, color: 0xffa852 },
+      { id: 'table_holy_water', tool: 'holy_water', label: 'ขันน้ำมนต์', amount: amounts.holy_water, ox: -0.34, oz: -0.22, color: 0x62d6ff },
+      { id: 'table_powder', tool: 'powder', label: 'แป้งฝุ่น & ข้าวสารเสก', amount: amounts.powder, ox: 0.04, oz: -0.28, color: 0xf4efe2 },
+      { id: 'table_mirror', tool: 'mirror', label: 'กระจกโบราณ', amount: amounts.mirror, ox: 0.36, oz: 0.24, color: 0x9cf5e0 },
+      { id: 'table_yant', tool: 'yant', label: 'ผ้ายันต์แดง', amount: amounts.yant, ox: -0.26, oz: 0.26, color: 0xd93829 },
+    ];
+
+    const tableY = 0.86;
+    for (const s of specs) {
+      if (s.amount <= 0) continue;
+      const g = new THREE.Group();
+      const px = tablePos.x + s.ox;
+      const pz = tablePos.z + s.oz;
+      g.position.set(px, tableY, pz);
+
+      if (s.tool === 'incense' && this.incenseBowlTemplate) {
+        const m = this.incenseBowlTemplate.clone();
+        m.scale.multiplyScalar(0.72);
+        g.add(m);
+      } else if (s.tool === 'holy_water' && this.holyBowlTemplate) {
+        const m = this.holyBowlTemplate.clone();
+        m.scale.multiplyScalar(0.72);
+        g.add(m);
+      } else if (s.tool === 'powder') {
+        const pouch = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.1, 0.14, 10),
+          new THREE.MeshStandardMaterial({ color: 0xe9e1cf, roughness: 0.85, emissive: 0x453b28, emissiveIntensity: 0.35 })
+        );
+        pouch.position.y = 0.07;
+        g.add(pouch);
+      } else if (s.tool === 'mirror') {
+        const frame = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.11, 0.025, 16),
+          new THREE.MeshStandardMaterial({ color: 0xb88a42, metalness: 0.6, roughness: 0.35, emissive: 0x3a2a0d, emissiveIntensity: 0.4 })
+        );
+        frame.position.y = 0.02;
+        const glass = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.09, 0.09, 0.028, 16),
+          new THREE.MeshStandardMaterial({ color: 0x8de8d8, metalness: 0.85, roughness: 0.15, emissive: 0x2a7a6c, emissiveIntensity: 0.5 })
+        );
+        glass.position.y = 0.022;
+        g.add(frame, glass);
+      } else if (s.tool === 'yant') {
+        const cloth = new THREE.Mesh(
+          new THREE.BoxGeometry(0.2, 0.015, 0.16),
+          new THREE.MeshStandardMaterial({ color: 0xb81d18, roughness: 0.8, emissive: 0x5c0c08, emissiveIntensity: 0.55 })
+        );
+        cloth.position.y = 0.012;
+        g.add(cloth);
+      } else {
+        const fallback = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, 0.12, 10),
+          new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 0.35 })
+        );
+        fallback.position.y = 0.06;
+        g.add(fallback);
+      }
+
+      // Subtle glowing halo ring beneath each pickup so players spot items on the camp table easily
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.11, 0.145, 18),
+        new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.008;
+      g.add(ring);
+
+      g.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          child.userData = { interactType: 'table_pickup', pickupId: s.id };
+        }
+      });
+
+      this.tableContainer.add(g);
+      this.tablePickups.push({
+        id: s.id,
+        tool: s.tool,
+        label: s.label,
+        amount: s.amount,
+        picked: false,
+        pos: new THREE.Vector3(px, tableY, pz),
+        baseY: tableY,
+        group: g,
+      });
+    }
+  }
+
+  public pickUpFromTable(id: string, isRemote = false): TablePickupItem | null {
+    const item = this.tablePickups.find((p) => p.id === id && !p.picked);
+    if (!item) return null;
+    item.picked = true;
+    item.group.visible = false;
+    if (!isRemote) {
+      this.counts[item.tool] += item.amount;
+    }
+    return item;
+  }
+
+  public getNearestTablePickup(playerPos: THREE.Vector3, maxDist = 2.75): TablePickupItem | null {
+    let best: TablePickupItem | null = null;
+    let bestDist = maxDist;
+    for (const item of this.tablePickups) {
+      if (item.picked) continue;
+      const d = Math.hypot(playerPos.x - item.pos.x, playerPos.z - item.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  public getRemainingTablePickupsCount(): number {
+    return this.tablePickups.filter((p) => !p.picked).length;
   }
 
   public placeIncense(pos: THREE.Vector3, roomId: RoomId): boolean {
@@ -990,6 +1170,14 @@ export class OccultToolsManager {
     isMoving: boolean,
     onEvidenceNoticed: (message: string, logEntry: string) => void
   ): void {
+    // Gentle float/bob on unpicked camp table items so they stand out in lantern light
+    for (let i = 0; i < this.tablePickups.length; i++) {
+      const p = this.tablePickups[i];
+      if (!p.picked) {
+        p.group.position.y = p.baseY + Math.sin(time * 2.4 + i * 1.1) * 0.015;
+      }
+    }
+
     // Hand bobbing + fear trembling animation (both right tool hand & 3D left hand!)
     const bobAmp = isMoving ? 0.016 : 0.004;
     const bobFreq = isMoving ? 8.5 : 2.2;

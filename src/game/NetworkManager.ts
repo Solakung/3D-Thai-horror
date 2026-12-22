@@ -52,7 +52,11 @@ export type CoopMessage =
     }
   | { type: 'chat'; senderId: string; senderName: string; text: string }
   | { type: 'verdict'; guessedGhostId: GhostId; senderName: string }
-  | { type: 'player_fallen'; id: string; name: string; slotIndex: number; x: number; z: number; yaw: number };
+  | { type: 'player_fallen'; id: string; name: string; slotIndex: number; x: number; z: number; yaw: number }
+  | { type: 'table_pickup'; itemId: string }
+  | { type: 'radio_toggle'; isOn: boolean }
+  | { type: 'ghost_room_shift'; roomId: RoomId }
+  | { type: 'exorcism_update'; active: boolean; step: number; done: boolean };
 
 export interface CoopCallbacks {
   onStatusChange: (role: CoopRole, roomCode: string, statusText: string) => void;
@@ -68,6 +72,10 @@ export interface CoopCallbacks {
   onPlayerFallen: (msg: Extract<CoopMessage, { type: 'player_fallen' }>) => void;
   onRemoteVoiceStream: (peerId: string, stream: MediaStream) => void;
   onRemoteVoiceClosed: (peerId: string) => void;
+  onTablePickup?: (itemId: string) => void;
+  onRadioToggle?: (isOn: boolean) => void;
+  onGhostRoomShift?: (roomId: RoomId) => void;
+  onExorcismUpdate?: (active: boolean, step: number, done: boolean) => void;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -554,6 +562,18 @@ export class NetworkManager {
         break;
       case 'player_fallen':
         this.cb.onPlayerFallen(msg);
+        break;
+      case 'table_pickup':
+        this.cb.onTablePickup?.(msg.itemId);
+        break;
+      case 'radio_toggle':
+        this.cb.onRadioToggle?.(msg.isOn);
+        break;
+      case 'ghost_room_shift':
+        this.cb.onGhostRoomShift?.(msg.roomId);
+        break;
+      case 'exorcism_update':
+        this.cb.onExorcismUpdate?.(msg.active, msg.step, msg.done);
         break;
     }
   }
