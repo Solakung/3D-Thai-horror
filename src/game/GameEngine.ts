@@ -6,9 +6,12 @@ import {
   EVIDENCES,
   getEvidenceById,
   getGhostById,
+  getMapById,
   getRoomAt,
   GHOSTS,
   HAUNTABLE_ROOMS,
+  MAPS,
+  setActiveMapRooms,
   TOOL_ORDER,
 } from './ghostData';
 import { OccultToolsManager } from './OccultTools';
@@ -25,6 +28,7 @@ import {
 import type {
   EvidenceId,
   GhostId,
+  MapId,
   MultiplayerReadyGameState,
   RoomId,
   ToolId,
@@ -247,7 +251,9 @@ export class GameEngine {
   private elLobbyNameInput = document.getElementById('lobby-player-name') as HTMLInputElement;
   private elLobbyLocalSlotName = document.getElementById('lobby-local-slot-name')!;
   private elLobbyLoadoutList = document.getElementById('lobby-loadout-list')!;
+  private elLobbyMapList = document.getElementById('lobby-map-list')!;
   private elLobbyDifficultyList = document.getElementById('lobby-difficulty-list')!;
+  private elBtnMicToggle = document.getElementById('btn-mic-toggle') as HTMLButtonElement;
   private elLoading = document.getElementById('loading-status')!;
   private elRoomName = document.getElementById('room-name')!;
   private elRoomDot = document.getElementById('room-dot')!;
@@ -292,17 +298,22 @@ export class GameEngine {
   private elBtnMobileLegs = document.getElementById('btn-mobile-legs') as HTMLButtonElement;
   private elBtnHudPause = document.getElementById('btn-hud-pause') as HTMLButtonElement;
 
-  // Co-op 4-Player Online State & Remote 3D Avatars
+  // Co-op 4-Player Online State, 3D Voice Chat & Remote 3D Avatars
   private net!: NetworkManager;
+  private micStream: MediaStream | null = null;
+  private fallenBodiesGroup = new THREE.Group();
   private remoteAvatars = new Map<
     string,
     {
       group: THREE.Group;
+      bodyRoot: THREE.Group;
       light: THREE.PointLight;
       targetPos: THREE.Vector3;
       targetYaw: number;
       slotIndex: number;
       spectator: boolean;
+      walkPhase: number;
+      stepTimer: number;
     }
   >();
   private netSyncAccum = 0;
@@ -334,18 +345,25 @@ export class GameEngine {
       90
     );
     this.scene.add(this.camera);
+    this.scene.add(this.fallenBodiesGroup);
 
     this.tools = new OccultToolsManager(this.scene, this.camera);
     this.ghostCtrl = new GhostController(this.scene);
 
     this.net = new NetworkManager({
       onStatusChange: (role, code, text) => this.handleCoopStatus(role, code, text),
-      onRosterChange: (players, diff) => this.handleCoopRoster(players, diff),
+      onRosterChange: (players, diff, mapId) => this.handleCoopRoster(players, diff, mapId),
       onRemoteState: (msg) => this.handleRemotePlayerState(msg),
-      onStartNight: (ghostId, roomId, diff) => {
+      onStartNight: (ghostId, roomId, diff, mapId) => {
         this.profileMgr.setDifficulty(diff);
+        this.profileMgr.setMap(mapId);
         this.renderLobbyUI();
-        void this.startNewNight(true, false, { forcedGhostId: ghostId, forcedRoomId: roomId, skipBroadcast: true });
+        void this.startNewNight(true, false, {
+          forcedGhostId: ghostId,
+          forcedRoomId: roomId,
+          forcedMapId: mapId,
+          skipBroadcast: true,
+        });
       },
       onReturnHub: () => {
         void this.enterTamnakHub(false);
@@ -366,6 +384,9 @@ export class GameEngine {
         this.tools.placeRemoteTool(msg.tool, new THREE.Vector3(msg.x, msg.y, msg.z), msg.roomId);
         this.audio.playSpatial('bell_haze', msg.x, msg.z, this.playerPos.x, this.playerPos.z, 18, 0.4);
       },
+      onPlayerFallen: (msg) => this.spawnFallenBody(msg),
+      onRemoteVoiceStream: (peerId, stream) => this.audio.attachRemoteVoice(peerId, stream),
+      onRemoteVoiceClosed: (peerId) => this.audio.removeRemoteVoice(peerId),
       onChat: (sender, text, isLocal) => this.appendCoopChat(sender, text, isLocal),
       onVerdict: (guessedGhostId, senderName) => {
         if (this.state.phase === 'playing' || this.state.phase === 'journal') {
@@ -475,10 +496,63 @@ export class GameEngine {
     window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
 
     // Launch directly into the 3D Tamnak Pho Khru safe-house!
+    this.applyActiveMap(this.profileMgr.profile.selectedMap);
     await this.enterTamnakHub(true);
     this.elBootLoader.classList.add('hidden');
 
+    // Auto-join Co-op room immediately if opened via 1-Click Invite Link (?room=XXXXX)
+    const inviteCode = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
+    if (inviteCode && inviteCode.length >= 4) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // Ignore history restrictions in sandboxed frames
+      }
+      this.elCoopCodeInput.value = inviteCode;
+      this.showToast(`กำลังเชื่อมต่อเข้าตำหนักห้องเพื่อน (${inviteCode})...`, false);
+      void this.net
+        .joinRoom(inviteCode, this.profileMgr.profile.playerName)
+        .then(() => {
+          this.showToast(`เข้าร่วมห้องเพื่อน ${inviteCode} สำเร็จ! รอหัวหน้าห้องออกล่าพร้อมกัน`, false);
+        })
+        .catch((err) => {
+          this.showToast(
+            err instanceof Error ? err.message : `ไม่พบห้อง ${inviteCode} — ลองตรวจสอบลิงก์อีกครั้ง`,
+            true
+          );
+        });
+    }
+
     this.animate();
+  }
+
+  private applyActiveMap(mapId: MapId): void {
+    setActiveMapRooms(mapId);
+    this.world?.setActiveMap(mapId);
+
+    const isTemple = mapId === 'temple';
+    const setTxt = (id: string, text: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setTxt(
+      'journal-map-subtitle',
+      isTemple ? 'คืนวันโกน • ศาลาวัดร้าง & เมรุเก่า' : 'คืนวันโกน • บ้านไม้ท้ายสวน'
+    );
+    setTxt(
+      'journal-floorplan-heading',
+      isTemple ? '2. แผนผังวัดร้าง & เมรุเก่า' : '2. แผนผังเรือนไม้ & ตำแหน่งปัจจุบัน'
+    );
+    setTxt('fp-txt-veranda', isTemple ? 'ป่าช้า & เจดีย์อัฐิ' : 'ชานหลังบ้าน');
+    setTxt('fp-txt-shrine', isTemple ? 'โบสถ์เก่า' : 'ห้องพระ');
+    setTxt('fp-txt-shrine-marker', isTemple ? 'พระประธาน' : 'หิ้งพระ');
+    setTxt('fp-txt-bedroom', isTemple ? 'เมรุเผาศพเก่า' : 'ห้องนอนยาย');
+    setTxt('fp-txt-kitchen', isTemple ? 'โรงครัววัด' : 'ห้องครัว');
+    setTxt('fp-txt-hall', isTemple ? 'ศาลาสวดอภิธรรม' : 'ห้องโถงกลาง');
+    setTxt('fp-txt-storage', isTemple ? 'ห้องเก็บโลง' : 'ห้องเก็บของ');
+    setTxt('fp-txt-porch', isTemple ? 'บันไดขึ้นศาลา' : 'ชานหน้าบ้าน');
+    setTxt('fp-txt-yard', isTemple ? 'ลานซุ้มประตูวัด' : 'ลานหน้าบ้าน');
+    setTxt('fp-txt-yard-marker', isTemple ? 'ศาลเจ้าที่วัด' : 'ศาลพระภูมิ');
   }
 
   private updateCharmHud(): void {
@@ -553,8 +627,14 @@ export class GameEngine {
   public async startNewNight(
     enterPlaying = true,
     tutorialMode = false,
-    coopOpts?: { forcedGhostId?: GhostId; forcedRoomId?: RoomId; skipBroadcast?: boolean }
+    coopOpts?: { forcedGhostId?: GhostId; forcedRoomId?: RoomId; forcedMapId?: MapId; skipBroadcast?: boolean }
   ): Promise<void> {
+    const activeMap: MapId = tutorialMode
+      ? 'house'
+      : coopOpts?.forcedMapId ?? this.profileMgr.profile.selectedMap;
+    this.applyActiveMap(activeMap);
+    const mapDef = getMapById(activeMap);
+
     const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
     const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
     const charms = this.profileMgr.getCharmModifiers();
@@ -575,6 +655,7 @@ export class GameEngine {
     this.isSpectator = false;
     this.coldBreathNoticed = false;
     this.latestRemoteGhost = null;
+    this.fallenBodiesGroup.clear();
     this.tutorialStep = 0;
     this.tutorialMirrorTimer = 0;
     this.elixirLeft = tutorialMode ? 0 : stash.holyElixir;
@@ -694,18 +775,19 @@ export class GameEngine {
     await this.ghostCtrl.spawnForNight(ghostDef, fixedRoom);
     this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
 
-    // Broadcast shared night seed (same ghost + haunted room + difficulty) to all Co-op teammates!
+    // Broadcast shared night seed (same ghost + haunted room + difficulty + map) to all Co-op teammates!
     if (enterPlaying && !tutorialMode && !coopOpts?.skipBroadcast && this.net.isHost()) {
       this.net.sendStartNight(
         this.state.ghostId,
         this.ghostCtrl.hauntedRoom.id,
-        this.profileMgr.profile.difficulty
+        this.profileMgr.profile.difficulty,
+        activeMap
       );
     }
 
     this.elHuntOverlay.classList.remove('active');
     this.elMirrorOverlay.classList.remove('active');
-    this.elRoomName.textContent = 'ลานหน้าบ้าน';
+    this.elRoomName.textContent = getRoomAt(0, 13.8).name;
     this.elRoomDot.classList.remove('danger');
     this.updateHotbarUI();
     this.renderJournalUI();
@@ -729,7 +811,7 @@ export class GameEngine {
         if (this.tools.blessedOilActive) perks.push('🪔 น้ำมันเสก');
         const perkSuffix = perks.length > 0 ? ` • พกติดตัว: ${perks.join(' ')}` : '';
         this.showToast(
-          `${diff.name} (${diff.badge}) • ${loadout.name}${perkSuffix}`,
+          `${mapDef.icon} ${mapDef.name} • ${diff.name} (${diff.badge})${perkSuffix}`,
           false
         );
       }
@@ -1188,6 +1270,11 @@ export class GameEngine {
       muteBtn.textContent = muted ? 'เสียง: ปิด' : 'เสียง: เปิด';
     });
 
+    this.elBtnMicToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.toggleMicrophone();
+    });
+
     this.elSubmitVerdict.addEventListener('click', () => {
       if (!this.state.selectedGhostGuess) return;
       if (this.net.isConnected()) {
@@ -1206,9 +1293,10 @@ export class GameEngine {
       try {
         const code = await this.net.hostRoom(
           this.profileMgr.profile.playerName,
-          this.profileMgr.profile.difficulty
+          this.profileMgr.profile.difficulty,
+          this.profileMgr.profile.selectedMap
         );
-        this.showToast(`เปิดห้อง Co-op แล้ว! ส่งรหัส ${code} ให้เพื่อนได้เลย`, false);
+        this.showToast(`เปิดห้อง Co-op (${code}) แล้ว! กดคัดลอกลิงก์ชวนส่งให้เพื่อนได้เลย`, false);
       } catch {
         // Status already shown in panel
       }
@@ -1226,11 +1314,12 @@ export class GameEngine {
 
     document.getElementById('btn-coop-copy')!.addEventListener('click', async () => {
       if (!this.net.roomCode) return;
+      const inviteUrl = this.net.getInviteLink();
       try {
-        await navigator.clipboard.writeText(this.net.roomCode);
-        this.showToast(`คัดลอกรหัสห้อง ${this.net.roomCode} แล้ว! ส่งให้เพื่อนได้เลย`, false);
+        await navigator.clipboard.writeText(inviteUrl);
+        this.showToast(`คัดลอกลิงก์ชวนห้อง ${this.net.roomCode} แล้ว! ส่งให้เพื่อนคลิกเข้าได้ทันที`, false);
       } catch {
-        this.showToast(`รหัสห้องของคุณคือ: ${this.net.roomCode}`, false);
+        this.showToast(`ลิงก์ชวนเพื่อน: ${inviteUrl}`, false);
       }
     });
 
@@ -1427,7 +1516,46 @@ export class GameEngine {
     }
   }
 
-  // --- Co-op 4-Player Online Helpers ---
+  // --- Co-op 4-Player Online Helpers & 3D Proximity Voice ---
+  private async toggleMicrophone(): Promise<void> {
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+      this.audio.detachLocalMic();
+      this.net.setLocalVoiceStream(null);
+      this.elBtnMicToggle.textContent = '🎙️ ไมค์: ปิด';
+      this.elBtnMicToggle.classList.remove('mic-live', 'mic-talking');
+      this.showToast('ปิดไมโครโฟนแล้ว', false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.showToast('เบราว์เซอร์นี้ไม่รองรับการใช้ไมโครโฟน', true);
+      return;
+    }
+    try {
+      await this.audio.init();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      this.micStream = stream;
+      this.audio.attachLocalMic(stream);
+      this.net.setLocalVoiceStream(stream);
+      this.elBtnMicToggle.textContent = '🎙️ ไมค์: เปิด';
+      this.elBtnMicToggle.classList.add('mic-live');
+      this.showToast(
+        'เปิดไมค์พูดคุย 3D แล้ว! เพื่อนจะได้ยินตามระยะ — ระวังอย่าส่งเสียงตอนผีออกล่า!',
+        false
+      );
+    } catch {
+      this.showToast('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน — กรุณาอนุญาตสิทธิ์ไมค์ในเบราว์เซอร์', true);
+    }
+  }
+
   private handleCoopStatus(role: 'solo' | 'host' | 'client', code: string, statusText: string): void {
     const connected = role !== 'solo';
     this.elCoopDisconnectedRow.classList.toggle('hidden', connected);
@@ -1446,9 +1574,18 @@ export class GameEngine {
     }
   }
 
-  private handleCoopRoster(players: CoopPlayerInfo[], diff?: DifficultyId): void {
+  private handleCoopRoster(players: CoopPlayerInfo[], diff?: DifficultyId, mapId?: MapId): void {
+    let lobbyNeedsRefresh = false;
     if (diff && this.net.isClient()) {
       this.profileMgr.setDifficulty(diff);
+      lobbyNeedsRefresh = true;
+    }
+    if (mapId && this.net.isClient()) {
+      this.profileMgr.setMap(mapId);
+      this.applyActiveMap(mapId);
+      lobbyNeedsRefresh = true;
+    }
+    if (lobbyNeedsRefresh) {
       this.renderLobbyUI();
     }
     if (this.net.isConnected()) {
@@ -1490,6 +1627,7 @@ export class GameEngine {
     for (const [id, av] of this.remoteAvatars.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(av.group);
+        this.audio.removeRemoteVoice(id);
         this.remoteAvatars.delete(id);
       }
     }
@@ -1521,29 +1659,30 @@ export class GameEngine {
   }
 
   private clearAllRemoteAvatars(): void {
-    for (const av of this.remoteAvatars.values()) {
+    for (const [id, av] of this.remoteAvatars.entries()) {
       this.scene.remove(av.group);
+      this.audio.removeRemoteVoice(id);
     }
     this.remoteAvatars.clear();
   }
 
-  private createNameplateSprite(name: string): THREE.Sprite {
+  private createNameplateSprite(name: string, subtle = false): THREE.Sprite {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = 'rgba(14, 10, 8, 0.78)';
+    ctx.fillStyle = subtle ? 'rgba(32, 12, 10, 0.8)' : 'rgba(14, 10, 8, 0.78)';
     ctx.beginPath();
     ctx.roundRect(8, 10, 240, 44, 12);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(240, 194, 104, 0.75)';
+    ctx.strokeStyle = subtle ? 'rgba(220, 96, 82, 0.75)' : 'rgba(240, 194, 104, 0.75)';
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.fillStyle = '#fff2d2';
-    ctx.font = 'bold 24px sans-serif';
+    ctx.fillStyle = subtle ? '#ffd5cc' : '#fff2d2';
+    ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(name.slice(0, 16), 128, 32);
+    ctx.fillText(name.slice(0, 18), 128, 32);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(
@@ -1557,19 +1696,21 @@ export class GameEngine {
   private createRemoteAvatar(info: CoopPlayerInfo): void {
     if (!this.world) return;
     const group = new THREE.Group();
+    const bodyRoot = new THREE.Group();
     const tpl = this.world.friendModelTemplates[info.slotIndex % this.world.friendModelTemplates.length];
     if (tpl) {
       const clone = tpl.clone();
       clone.position.set(0, 0, 0);
-      group.add(clone);
+      bodyRoot.add(clone);
     } else {
       const body = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.24, 1.0, 6, 10),
         new THREE.MeshStandardMaterial({ color: 0x6b7c8e, roughness: 0.85 })
       );
       body.position.y = 0.85;
-      group.add(body);
+      bodyRoot.add(body);
     }
+    group.add(bodyRoot);
 
     // Floating Thai nameplate above teammate's head
     group.add(this.createNameplateSprite(info.name));
@@ -1583,12 +1724,63 @@ export class GameEngine {
     this.scene.add(group);
     this.remoteAvatars.set(info.id, {
       group,
+      bodyRoot,
       light,
       targetPos: new THREE.Vector3(info.x, 0.08, info.z),
       targetYaw: info.yaw,
       slotIndex: info.slotIndex,
       spectator: info.spectator,
+      walkPhase: Math.random() * Math.PI * 2,
+      stepTimer: 0.25,
     });
+  }
+
+  private spawnFallenBody(msg: {
+    id: string;
+    name: string;
+    slotIndex: number;
+    x: number;
+    z: number;
+    yaw: number;
+  }): void {
+    if (!this.world) return;
+    const fallen = new THREE.Group();
+    const tpl = this.world.friendModelTemplates[msg.slotIndex % this.world.friendModelTemplates.length];
+    if (tpl) {
+      const clone = tpl.clone();
+      clone.rotation.set(-Math.PI / 2, 0, 0);
+      clone.position.set(0, 0.2, 0);
+      fallen.add(clone);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.22, 0.95, 6, 10),
+        new THREE.MeshStandardMaterial({ color: 0x5c6670, roughness: 0.92 })
+      );
+      body.rotation.x = Math.PI / 2;
+      body.position.y = 0.22;
+      fallen.add(body);
+    }
+
+    // Dim fallen oil lantern lying beside the unconscious teammate!
+    const lanternMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.08, 0.22, 8),
+      new THREE.MeshStandardMaterial({ color: 0x2a1f16, roughness: 0.85, metalness: 0.35 })
+    );
+    lanternMesh.rotation.z = Math.PI / 2.2;
+    lanternMesh.position.set(0.45, 0.14, 0.3);
+    fallen.add(lanternMesh);
+
+    const emberLight = new THREE.PointLight(0x9e4c1d, 0.95, 3.2, 1.8);
+    emberLight.position.set(0.45, 0.28, 0.3);
+    fallen.add(emberLight);
+
+    const tag = this.createNameplateSprite(`💀 ${msg.name} (หมดสติ)`, true);
+    tag.position.set(0, 0.85, 0);
+    fallen.add(tag);
+
+    fallen.position.set(msg.x, 0.08, msg.z);
+    fallen.rotation.y = msg.yaw;
+    this.fallenBodiesGroup.add(fallen);
   }
 
   private handleRemotePlayerState(msg: {
@@ -1611,18 +1803,80 @@ export class GameEngine {
     const samePhase =
       (this.state.phase === 'hub' && msg.phase === 'hub') ||
       (this.state.phase !== 'hub' && msg.phase === 'playing');
-    av.group.visible = samePhase && (msg.alive || msg.spectator);
+    const canSeeGhostlyFriend = this.isSpectator || this.state.players.local.isUsingMirror;
+    av.group.visible = samePhase && (msg.alive || (msg.spectator && canSeeGhostlyFriend));
   }
 
-  private updateRemoteAvatars(dt: number): void {
+  private updateRemoteAvatars(dt: number, time: number): void {
     const alpha = Math.min(1, dt * 12);
-    for (const av of this.remoteAvatars.values()) {
+    for (const [peerId, av] of this.remoteAvatars.entries()) {
+      const prevX = av.group.position.x;
+      const prevZ = av.group.position.z;
       av.group.position.lerp(av.targetPos, alpha);
+
       // Smooth angular interpolation
       let diff = av.targetYaw - av.group.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       av.group.rotation.y += diff * alpha;
+
+      // Feature #4: Procedural walking bob, shoulder sway & 3D spatial footsteps!
+      const moveDist = Math.hypot(av.group.position.x - prevX, av.group.position.z - prevZ);
+      const speed = moveDist / Math.max(0.008, dt);
+
+      if (av.spectator) {
+        // Gentle ghostly float for fallen spectator teammates
+        av.bodyRoot.position.y = Math.sin(time * 2.4 + av.slotIndex) * 0.1;
+        av.bodyRoot.rotation.z = Math.sin(time * 1.4) * 0.04;
+        av.bodyRoot.rotation.x = 0.06;
+      } else if (speed > 0.25) {
+        const strideRate = speed > 3.2 ? 12.5 : 8.8;
+        av.walkPhase += dt * strideRate;
+        av.bodyRoot.position.y = Math.abs(Math.sin(av.walkPhase)) * 0.055;
+        av.bodyRoot.rotation.z = THREE.MathUtils.lerp(
+          av.bodyRoot.rotation.z,
+          Math.sin(av.walkPhase) * 0.045,
+          Math.min(1, dt * 14)
+        );
+        av.bodyRoot.rotation.x = THREE.MathUtils.lerp(av.bodyRoot.rotation.x, 0.055, Math.min(1, dt * 10));
+
+        // 3D spatial footsteps when teammate walks nearby!
+        if (av.group.visible) {
+          av.stepTimer -= dt;
+          if (av.stepTimer <= 0) {
+            av.stepTimer = speed > 3.2 ? 0.34 : 0.48;
+            this.audio.playSpatial(
+              'footstep',
+              av.group.position.x,
+              av.group.position.z,
+              this.playerPos.x,
+              this.playerPos.z,
+              16,
+              0.42,
+              0.28,
+              0.96 + (av.slotIndex % 3) * 0.06
+            );
+          }
+        }
+      } else {
+        // Subtle idle breathing bob
+        av.bodyRoot.position.y = THREE.MathUtils.lerp(
+          av.bodyRoot.position.y,
+          Math.sin(time * 2.0 + av.slotIndex) * 0.012,
+          Math.min(1, dt * 8)
+        );
+        av.bodyRoot.rotation.z = THREE.MathUtils.lerp(av.bodyRoot.rotation.z, 0, Math.min(1, dt * 8));
+        av.bodyRoot.rotation.x = THREE.MathUtils.lerp(av.bodyRoot.rotation.x, 0, Math.min(1, dt * 8));
+      }
+
+      // Sync 3D HRTF proximity voice position to teammate's live world coordinates!
+      this.audio.updateRemoteVoicePos(
+        peerId,
+        av.group.position.x,
+        1.5,
+        av.group.position.z,
+        av.group.visible || !av.spectator
+      );
     }
   }
 
@@ -1656,13 +1910,27 @@ export class GameEngine {
     this.elSpectatorBanner.classList.remove('hidden');
     this.elHotbar.classList.add('hidden');
     this.elSanityBox.classList.add('hidden');
+
+    // Leave unconscious fallen body at exact spot of collapse & broadcast to teammates!
+    const localSlot = this.net.players.get(this.net.localId)?.slotIndex ?? 0;
+    const fallPayload = {
+      id: this.net.localId,
+      name: this.profileMgr.profile.playerName,
+      slotIndex: localSlot,
+      x: this.playerPos.x,
+      z: this.playerPos.z,
+      yaw: this.yaw,
+    };
+    this.spawnFallenBody(fallPayload);
+    this.net.send({ type: 'player_fallen', ...fallPayload });
+
     this.showToast(
       reason === 'caught'
         ? 'คุณถูกผีเล่นงานแล้ว — เข้าสู่โหมดวิญญาณ สามารถลอยดูเพื่อนร่วมทีมสืบสวนต่อได้!'
         : 'คุณขวัญกระเจิงหมดสติ — เข้าสู่โหมดวิญญาณ เฝ้าดูเพื่อนที่เหลือต่อไป!',
       true
     );
-    this.net.sendChat('ระบบ', `${this.profileMgr.profile.playerName} สิ้นท่าแล้ว กำลังลอยเฝ้าดูเพื่อนในโหมดวิญญาณ...`);
+    this.net.sendChat('ระบบ', `${this.profileMgr.profile.playerName} สิ้นท่าหมดสติแล้ว กำลังลอยเฝ้าดูเพื่อนในโหมดวิญญาณ...`);
   }
 
   private renderLobbyUI(): void {
@@ -1688,6 +1956,34 @@ export class GameEngine {
     if (elStreak) elStreak.textContent = `${p.currentStreak}`;
     if (elBestiary) elBestiary.textContent = `${p.discoveredGhosts.length} / ${GHOSTS.length} ตน`;
     if (elBestiaryBtnCount) elBestiaryBtnCount.textContent = `${p.discoveredGhosts.length}/${GHOSTS.length}`;
+
+    // Map selector cards (Map #1 Haunted House vs Map #2 Abandoned Temple & Crematorium)
+    this.elLobbyMapList.innerHTML = '';
+    for (const m of MAPS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lobby-option-card${p.selectedMap === m.id ? ' selected' : ''}`;
+      btn.innerHTML = `
+        <div class="lobby-opt-top">
+          <span class="lobby-opt-title">${m.icon} ${m.name}</span>
+          <span class="lobby-opt-badge">${m.badge}</span>
+        </div>
+        <div class="lobby-opt-desc">${m.subtitle}</div>
+      `;
+      btn.addEventListener('click', () => {
+        if (this.net.isClient()) {
+          this.showToast('หัวหน้าห้องเป็นผู้เลือกสถานที่สำหรับทีม', false);
+          return;
+        }
+        this.profileMgr.setMap(m.id);
+        this.applyActiveMap(m.id);
+        if (this.net.isHost()) {
+          this.net.setHostConfig(this.profileMgr.profile.difficulty, m.id);
+        }
+        this.renderLobbyUI();
+      });
+      this.elLobbyMapList.appendChild(btn);
+    }
 
     // Loadout cards
     this.elLobbyLoadoutList.innerHTML = '';
@@ -1723,7 +2019,14 @@ export class GameEngine {
         <div class="lobby-opt-desc">${d.desc}</div>
       `;
       btn.addEventListener('click', () => {
+        if (this.net.isClient()) {
+          this.showToast('หัวหน้าห้องเป็นผู้เลือกระดับความยากสำหรับทีม', false);
+          return;
+        }
         this.profileMgr.setDifficulty(d.id);
+        if (this.net.isHost()) {
+          this.net.setHostConfig(d.id, this.profileMgr.profile.selectedMap);
+        }
         this.renderLobbyUI();
       });
       this.elLobbyDifficultyList.appendChild(btn);
@@ -3252,6 +3555,13 @@ export class GameEngine {
           : 1.25 + Math.sin(time * 9.5) * 0.16;
     }
 
+    // 3b. Map #2 Abandoned Temple Crematorium dying ember pulse!
+    if (this.world.crematoriumLight && this.world.templeGroup.visible) {
+      this.world.crematoriumLight.intensity = this.ghostCtrl.isHunting
+        ? Math.random() > 0.45 ? 4.8 : 0.4
+        : 2.3 + Math.sin(time * 5.2) * 0.48 + Math.sin(time * 13.7) * 0.22;
+    }
+
     // 4. Periodic double-flash lightning + delayed thunder rumble!
     if (this.lightningFlashTimer > 0) {
       this.lightningFlashTimer = Math.max(0, this.lightningFlashTimer - dt);
@@ -3440,11 +3750,12 @@ export class GameEngine {
     }
 
     if (isNearAndFacing(this.world.tamnakDepartPos, 2.0, 0.35)) {
+      const destName = getMapById(this.profileMgr.profile.selectedMap).name;
       this.setInteractTarget({
         type: 'tamnak_depart',
         prompt: this.isTouchDevice
-          ? 'เปิดประตูออกเดินทางสู่เรือนร้าง!'
-          : '[E] เปิดประตูออกเดินทางสู่เรือนร้าง!',
+          ? `เปิดประตูออกเดินทางสู่${destName}!`
+          : `[E] เปิดประตูออกเดินทางสู่${destName}!`,
         shortLabel: 'ออกล่า!',
       });
       return;
@@ -3478,9 +3789,10 @@ export class GameEngine {
         });
         return;
       } else if (ud.interactType === 'tamnak_depart') {
+        const destName = getMapById(this.profileMgr.profile.selectedMap).name;
         this.setInteractTarget({
           type: 'tamnak_depart',
-          prompt: '[E] เปิดประตูออกเดินทางสู่เรือนร้าง!',
+          prompt: `[E] เปิดประตูออกเดินทางสู่${destName}!`,
           shortLabel: 'ออกล่า!',
         });
         return;
@@ -3515,6 +3827,11 @@ export class GameEngine {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const time = this.clock.elapsedTime;
 
+    // Live local microphone activity meter (pulsates HUD button & alerts hunting ghost!)
+    const micLevel = this.micStream ? this.audio.getLocalMicLevel() : 0;
+    const playerTalking = micLevel > 0.14;
+    this.elBtnMicToggle.classList.toggle('mic-talking', playerTalking);
+
     if (this.state.phase === 'title') {
       this.updateWeather(dt, time);
       // Slow moody cinematic orbit looking at the haunted Thai house & spirit house
@@ -3530,7 +3847,7 @@ export class GameEngine {
       this.audio.updateListener(this.playerPos.x, this.camera.position.y, this.playerPos.z, this.yaw, this.pitch);
       this.audio.updateAmbience(dt, true, 100, false, false);
       if (this.net.isConnected()) {
-        this.updateRemoteAvatars(dt);
+        this.updateRemoteAvatars(dt, time);
         this.netSyncAccum += dt;
         if (this.netSyncAccum >= 0.065) {
           this.netSyncAccum = 0;
@@ -3625,7 +3942,7 @@ export class GameEngine {
             if (
               this.ghostCtrl.isHunting &&
               this.playerRoom !== 'yard' &&
-              !(this.hidingWardrobe && !this.tools.lanternLit)
+              !(this.hidingWardrobe && !this.tools.lanternLit && !playerTalking)
             ) {
               const distG = Math.hypot(
                 this.playerPos.x - this.ghostCtrl.root.position.x,
@@ -3698,7 +4015,8 @@ export class GameEngine {
                 }
                 this.elHuntOverlay.classList.toggle('active', hunting);
               },
-            }
+            },
+            playerTalking
           );
 
           if (this.net.isHost()) {
@@ -3714,7 +4032,7 @@ export class GameEngine {
       }
 
       if (this.net.isConnected()) {
-        this.updateRemoteAvatars(dt);
+        this.updateRemoteAvatars(dt, time);
         this.netSyncAccum += dt;
         if (this.netSyncAccum >= 0.065) {
           this.netSyncAccum = 0;

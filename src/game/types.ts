@@ -1,5 +1,7 @@
 import type * as THREE from 'three';
 
+export type MapId = 'house' | 'temple';
+
 export type RoomId =
   | 'yard'
   | 'porch'

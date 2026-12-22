@@ -116,6 +116,18 @@ export class AudioManager {
   private thaiMusicTimer = 24;
   private masterVolumeLevel = 0.85;
   private ambienceVolumeLevel = 0.8;
+  private remoteVoices = new Map<
+    string,
+    {
+      audioEl: HTMLAudioElement;
+      source: MediaStreamAudioSourceNode;
+      panner: PannerNode | null;
+      gain: GainNode;
+    }
+  >();
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private micData: Uint8Array<ArrayBuffer> | null = null;
 
   public async init(): Promise<void> {
     if (this.started) {
@@ -542,6 +554,114 @@ export class AudioManager {
       );
     }
     return this.muted;
+  }
+
+  public attachLocalMic(stream: MediaStream): void {
+    this.detachLocalMic();
+    if (!this.ctx) return;
+    try {
+      this.micSource = this.ctx.createMediaStreamSource(stream);
+      this.micAnalyser = this.ctx.createAnalyser();
+      this.micAnalyser.fftSize = 256;
+      this.micData = new Uint8Array(new ArrayBuffer(this.micAnalyser.fftSize));
+      this.micSource.connect(this.micAnalyser);
+    } catch {
+      // Ignore if mic stream cannot be analysed
+    }
+  }
+
+  public detachLocalMic(): void {
+    try {
+      this.micSource?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.micSource = null;
+    this.micAnalyser = null;
+    this.micData = null;
+  }
+
+  /** Returns normalized 0..1 local microphone loudness for Phasmophobia-style ghost voice detection */
+  public getLocalMicLevel(): number {
+    if (!this.micAnalyser || !this.micData) return 0;
+    this.micAnalyser.getByteTimeDomainData(this.micData);
+    let sumSq = 0;
+    for (let i = 0; i < this.micData.length; i++) {
+      const n = (this.micData[i] - 128) / 128;
+      sumSq += n * n;
+    }
+    const rms = Math.sqrt(sumSq / this.micData.length);
+    return Math.min(1, rms * 3.2);
+  }
+
+  public attachRemoteVoice(peerId: string, stream: MediaStream): void {
+    this.removeRemoteVoice(peerId);
+    if (!this.ctx || !this.masterGain) return;
+    try {
+      // Hidden muted <audio> ensures Chromium decodes incoming WebRTC MediaStream tracks
+      const audioEl = document.createElement('audio');
+      audioEl.srcObject = stream;
+      audioEl.muted = true;
+      audioEl.autoplay = true;
+      void audioEl.play().catch(() => {});
+
+      const source = this.ctx.createMediaStreamSource(stream);
+      const gain = this.ctx.createGain();
+      gain.gain.value = 1.05;
+
+      let panner: PannerNode | null = null;
+      if (typeof this.ctx.createPanner === 'function') {
+        panner = this.ctx.createPanner();
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse';
+        panner.refDistance = 2.4;
+        panner.maxDistance = 24;
+        panner.rolloffFactor = 1.35;
+        source.connect(panner);
+        panner.connect(gain);
+      } else {
+        source.connect(gain);
+      }
+      gain.connect(this.masterGain);
+      this.remoteVoices.set(peerId, { audioEl, source, panner, gain });
+    } catch {
+      // Fallback: play non-spatial audio element directly if WebAudio rejects stream
+      const audioEl = document.createElement('audio');
+      audioEl.srcObject = stream;
+      audioEl.autoplay = true;
+      void audioEl.play().catch(() => {});
+    }
+  }
+
+  public updateRemoteVoicePos(peerId: string, x: number, y: number, z: number, audible = true): void {
+    const v = this.remoteVoices.get(peerId);
+    if (!v || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    v.gain.gain.setTargetAtTime(audible ? 1.05 : 0.0, now, 0.06);
+    if (v.panner) {
+      if (v.panner.positionX) {
+        v.panner.positionX.setTargetAtTime(x, now, 0.04);
+        v.panner.positionY.setTargetAtTime(y, now, 0.04);
+        v.panner.positionZ.setTargetAtTime(z, now, 0.04);
+      } else if (typeof v.panner.setPosition === 'function') {
+        v.panner.setPosition(x, y, z);
+      }
+    }
+  }
+
+  public removeRemoteVoice(peerId: string): void {
+    const v = this.remoteVoices.get(peerId);
+    if (!v) return;
+    try {
+      v.source.disconnect();
+      v.panner?.disconnect();
+      v.gain.disconnect();
+      v.audioEl.pause();
+      v.audioEl.srcObject = null;
+    } catch {
+      // ignore
+    }
+    this.remoteVoices.delete(peerId);
   }
 
   public isMuted(): boolean {

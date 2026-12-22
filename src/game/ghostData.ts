@@ -1,4 +1,33 @@
-import type { EvidenceDefinition, GhostDefinition, RoomBounds, ToolId } from './types';
+import type { EvidenceDefinition, GhostDefinition, MapId, RoomBounds, ToolId } from './types';
+
+export interface MapDefinition {
+  id: MapId;
+  name: string;
+  subtitle: string;
+  icon: string;
+  badge: string;
+}
+
+export const MAPS: MapDefinition[] = [
+  {
+    id: 'house',
+    name: 'เรือนไม้ร้างท้ายสวนกล้วย',
+    subtitle: 'บ้านไม้สักโบราณ 6 ห้อง • หิ้งพระ • ผีถ้วยแก้ว • ดงกล้วยหลังเรือน',
+    icon: '🏚️',
+    badge: 'ด่าน 1',
+  },
+  {
+    id: 'temple',
+    name: 'ศาลาวัดร้าง & เมรุเก่า',
+    subtitle: 'ศาลาสวดอภิธรรม • โบสถ์พระประธาน • ห้องเก็บโลง • เมรุเผาศพ • ป่าช้าหลังวัด',
+    icon: '🛕',
+    badge: 'ด่าน 2',
+  },
+];
+
+export function getMapById(id: MapId): MapDefinition {
+  return MAPS.find((m) => m.id === id) ?? MAPS[0];
+}
 
 export const TOOL_ORDER: ToolId[] = [
   'lantern',
@@ -148,7 +177,7 @@ export const GHOSTS: GhostDefinition[] = [
 ];
 
 // House layout (Y = 0 yard, house spans X: -10..10, Z: -10..6)
-export const ROOMS: RoomBounds[] = [
+export const HOUSE_ROOMS: RoomBounds[] = [
   {
     id: 'yard',
     name: 'ลานหน้าบ้าน & ศาลพระภูมิ',
@@ -239,9 +268,109 @@ export const ROOMS: RoomBounds[] = [
   },
 ];
 
+export const TEMPLE_ROOMS: RoomBounds[] = [
+  {
+    id: 'yard',
+    name: 'ลานหน้าซุ้มประตูวัด & ศาลเจ้าที่',
+    safe: true,
+    minX: -24,
+    maxX: 24,
+    minZ: 6.2,
+    maxZ: 24,
+    centerX: 0,
+    centerZ: 12,
+  },
+  {
+    id: 'porch',
+    name: 'บันไดศาลาการเปรียญ',
+    safe: false,
+    minX: -6,
+    maxX: 6,
+    minZ: 3.4,
+    maxZ: 6.2,
+    centerX: 0,
+    centerZ: 4.8,
+  },
+  {
+    id: 'hall',
+    name: 'ศาลาสวดอภิธรรม',
+    safe: false,
+    minX: -4.2,
+    maxX: 4.2,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: 0,
+    centerZ: 0.2,
+  },
+  {
+    id: 'kitchen',
+    name: 'ห้องเก็บโลง & เครื่องสังฆทาน',
+    safe: false,
+    minX: -10,
+    maxX: -4.2,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: -7.1,
+    centerZ: 0.2,
+  },
+  {
+    id: 'storage',
+    name: 'กุฏิร้างท้ายวัด',
+    safe: false,
+    minX: 4.2,
+    maxX: 10,
+    minZ: -3.2,
+    maxZ: 3.4,
+    centerX: 7.1,
+    centerZ: 0.2,
+  },
+  {
+    id: 'shrine',
+    name: 'โบสถ์เก่าพระประธาน',
+    safe: false,
+    minX: -10,
+    maxX: -0.2,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: -5.1,
+    centerZ: -6.5,
+  },
+  {
+    id: 'bedroom',
+    name: 'ลานเมรุเผาศพเก่า',
+    safe: false,
+    minX: -0.2,
+    maxX: 10,
+    minZ: -9.8,
+    maxZ: -3.2,
+    centerX: 4.9,
+    centerZ: -6.5,
+  },
+  {
+    id: 'veranda',
+    name: 'ป่าช้า & เจดีย์เก็บอัฐิหลังเมรุ',
+    safe: false,
+    minX: -10,
+    maxX: 10,
+    minZ: -13.5,
+    maxZ: -9.8,
+    centerX: 0,
+    centerZ: -11.5,
+  },
+];
+
+export const ROOMS: RoomBounds[] = HOUSE_ROOMS.map((r) => ({ ...r }));
+
 export const HAUNTABLE_ROOMS: RoomBounds[] = ROOMS.filter(
   (r) => !r.safe && r.id !== 'porch'
 );
+
+export function setActiveMapRooms(mapId: MapId): void {
+  const src = mapId === 'temple' ? TEMPLE_ROOMS : HOUSE_ROOMS;
+  for (let i = 0; i < ROOMS.length && i < src.length; i++) {
+    Object.assign(ROOMS[i], src[i]);
+  }
+}
 
 export function getRoomAt(x: number, z: number): RoomBounds {
   for (const room of ROOMS) {

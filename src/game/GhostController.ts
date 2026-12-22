@@ -69,6 +69,7 @@ export class GhostController {
   private dontLookBackStartYaw = 0;
   private radioStaticCooldown = 0;
   private dollMovedNoticed = false;
+  private voiceHeardWarned = false;
 
   constructor(private scene: THREE.Scene) {
     this.ghostLight = new THREE.PointLight(0x86e8b8, 0, 7.5);
@@ -199,6 +200,7 @@ export class GhostController {
     this.dontLookBackTimer = 0;
     this.radioStaticCooldown = 0;
     this.dollMovedNoticed = false;
+    this.voiceHeardWarned = false;
 
     this.root.rotation.set(0, 0, 0);
     this.root.position.set(this.hauntedRoom.centerX, 0.08, this.hauntedRoom.centerZ);
@@ -448,7 +450,8 @@ export class GhostController {
       onSanityDrop: (amount: number) => void;
       onPlayerCaught: () => void;
       onHuntStateChange: (hunting: boolean) => void;
-    }
+    },
+    playerTalking = false
   ): void {
     if (!this.ghost) return;
     if (this.mixer) this.mixer.update(dt);
@@ -688,14 +691,21 @@ export class GhostController {
         return;
       }
 
-      // Stealth Detection Check: does the ghost see/sense the player?
+      // Stealth Detection Check: does the ghost see/sense/hear the player?
       const ghostRoom = getRoomAt(this.root.position.x, this.root.position.z).id;
       const blockedByDoor = this.isDoorClosedBetween(ghostRoom, playerRoom, world);
-      const brightOrNoisy = tools.lanternLit || isUsingMirror || playerSprinting;
+      const brightOrNoisy = tools.lanternLit || isUsingMirror || playerSprinting || playerTalking;
 
       let detected = false;
-      if (isHidingInWardrobe) {
-        // Safely hidden inside the antique wardrobe as long as lantern stays OFF!
+      if (playerTalking && distToPlayer < 11.5) {
+        // Phasmophobia-style voice detection: speaking/screaming reveals you even inside wardrobes or behind doors!
+        detected = true;
+        if (!this.voiceHeardWarned) {
+          this.voiceHeardWarned = true;
+          callbacks.onToast('ผีได้ยินเสียงจากไมค์ของคุณแล้ว!! รีบเงียบเสียงทันที!', true);
+        }
+      } else if (isHidingInWardrobe) {
+        // Safely hidden inside the antique wardrobe as long as lantern stays OFF and you stay quiet!
         if (tools.lanternLit && distToPlayer < 10.5) {
           detected = true;
         }
@@ -739,8 +749,8 @@ export class GhostController {
         }
       }
 
-      // Catch check only if very close AND not safely hidden in a dark wardrobe or behind a closed door
-      const safelyInWardrobe = isHidingInWardrobe && !tools.lanternLit;
+      // Catch check only if very close AND not safely hidden in a dark silent wardrobe or behind a closed door
+      const safelyInWardrobe = isHidingInWardrobe && !tools.lanternLit && !playerTalking;
       if (
         !safelyInWardrobe &&
         distToPlayer < 1.25 &&
@@ -848,6 +858,7 @@ export class GhostController {
         this.huntWarningActive = false;
         this.isHunting = true;
         this.playerDetectedDuringHunt = false;
+        this.voiceHeardWarned = false;
         this.huntTimer = this.huntDurationSec;
         this.blinkTimer = 0.25;
         this.blinkVisible = true;

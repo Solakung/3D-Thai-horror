@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { ColliderBox, DoorObject, NpcFriend, RoomId } from './types';
+import type { ColliderBox, DoorObject, MapId, NpcFriend, RoomId } from './types';
 
 export interface WardrobeHidingSpot {
   id: string;
@@ -52,6 +52,9 @@ export interface WorldHandles {
   addHandprintTrace: (pos: THREE.Vector3, rotY: number, bloody?: boolean) => void;
   clearTraces: () => void;
   friendModelTemplates: (THREE.Group | null)[];
+  templeGroup: THREE.Group;
+  crematoriumLight: THREE.PointLight;
+  setActiveMap: (mapId: MapId) => void;
 }
 
 export class WorldBuilder {
@@ -1024,6 +1027,219 @@ export class WorldBuilder {
       }
     };
 
+    // Map #2: Abandoned Thai Temple Pavilion & Old Crematorium (ศาลาวัดร้าง & เมรุเก่า)
+    const templeGroup = new THREE.Group();
+    templeGroup.visible = false;
+    scene.add(templeGroup);
+
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: 0x5c1813, roughness: 0.72, metalness: 0.12 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc89933, roughness: 0.38, metalness: 0.72 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4c4a46, roughness: 0.94, metalness: 0.04 });
+    const darkBrickMat = new THREE.MeshStandardMaterial({ color: 0x352824, roughness: 0.92 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1a191a, roughness: 0.65, metalness: 0.65 });
+
+    // 1. ซุ้มประตูวัดร้าง (Ancient Thai Temple Archway over front entrance path z = 9.0)
+    for (const sx of [-2.35, 2.35]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.58, 3.8, 0.58), stoneMat);
+      col.position.set(sx, 1.9, 9.0);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.45, 0.84), stoneMat);
+      base.position.set(sx, 0.22, 9.0);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.76), goldMat);
+      cap.position.set(sx, 3.85, 9.0);
+      templeGroup.add(col, base, cap);
+
+      // Hanging red temple lantern on archway pillar
+      const lan = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.28, 8),
+        new THREE.MeshStandardMaterial({ color: 0xaa1f16, emissive: 0x8f1a10, emissiveIntensity: 0.85 })
+      );
+      lan.position.set(sx * 0.78, 3.18, 9.0);
+      templeGroup.add(lan);
+    }
+    const archBeam = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.52, 0.64), crimsonMat);
+    archBeam.position.set(0, 3.95, 9.0);
+    const archRoof1 = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.35, 4), crimsonMat);
+    archRoof1.position.set(0, 4.85, 9.0);
+    archRoof1.rotation.y = Math.PI / 4;
+    archRoof1.scale.set(1.15, 1.0, 0.42);
+    const archSpire = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.05, 6), goldMat);
+    archSpire.position.set(0, 5.85, 9.0);
+    templeGroup.add(archBeam, archRoof1, archSpire);
+
+    const archLight = new THREE.PointLight(0xff7d3a, 3.6, 12, 1.3);
+    archLight.position.set(0, 3.4, 9.2);
+    templeGroup.add(archLight);
+
+    // ใบเสมา (Ancient stone temple boundary markers flanking courtyard)
+    for (const [bx, bz] of [[-4.8, 9.2], [4.8, 9.2], [-6.8, 6.6], [6.8, 6.6]]) {
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.45, 0.36), stoneMat);
+      ped.position.set(bx, 0.22, bz);
+      const slab = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.95, 4), stoneMat);
+      slab.position.set(bx, 0.92, bz);
+      slab.scale.set(1.0, 1.0, 0.32);
+      slab.rotation.y = Math.PI / 4;
+      templeGroup.add(ped, slab);
+    }
+
+    // 2. ศาลาสวดอภิธรรม (Central Funeral Pavilion crimson pillars, red runner, marigold drapes)
+    for (const [px, pz] of [[-3.85, 2.8], [3.85, 2.8], [-3.85, -2.6], [3.85, -2.6]]) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 3.35, 10), crimsonMat);
+      pillar.position.set(px, 1.75, pz);
+      const ringTop = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.22, 10), goldMat);
+      ringTop.position.set(px, 3.3, pz);
+      const ringBot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.26, 10), goldMat);
+      ringBot.position.set(px, 0.2, pz);
+      templeGroup.add(pillar, ringTop, ringBot);
+    }
+    const templeRunner = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 6.0),
+      new THREE.MeshStandardMaterial({ color: 0x5c1412, roughness: 0.92 })
+    );
+    templeRunner.rotation.x = -Math.PI / 2;
+    templeRunner.position.set(0, 0.092, 0.2);
+    templeGroup.add(templeRunner);
+
+    if (flowerDecorModel) {
+      for (const [fx, fz] of [[-1.9, 2.9], [0, 2.9], [1.9, 2.9], [0, -2.7]]) {
+        const fl = flowerDecorModel.clone();
+        fl.position.set(fx, 2.85, fz);
+        fl.scale.multiplyScalar(1.25);
+        templeGroup.add(fl);
+      }
+    }
+
+    // 3. ห้องเก็บโลง & เครื่องสังฆทาน (West wing — 3 weathered Thai teak funeral coffins!)
+    const addThaiCoffin = (cx: number, cy: number, cz: number, rotY: number) => {
+      const cf = new THREE.Group();
+      cf.position.set(cx, cy, cz);
+      cf.rotation.y = rotY;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 2.08), darkBeamMat);
+      body.position.y = 0.28;
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 2.18), crimsonMat);
+      lid.position.y = 0.62;
+      const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.05, 2.2), goldMat);
+      goldTrim.position.y = 0.56;
+      const stand1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.36, 0.18), darkBeamMat);
+      stand1.position.set(0, -0.18, -0.7);
+      const stand2 = stand1.clone();
+      stand2.position.z = 0.7;
+      cf.add(body, lid, goldTrim, stand1, stand2);
+      templeGroup.add(cf);
+    };
+    addThaiCoffin(-8.4, 0.44, 0.8, 0.05);
+    addThaiCoffin(-8.35, 0.44, -1.7, -0.08);
+    addThaiCoffin(-6.6, 0.08, -2.35, Math.PI / 2 + 0.06);
+    if (candleModel) {
+      for (const [cx, cz] of [[-7.6, 1.55], [-7.6, -0.25]]) {
+        const c = candleModel.clone();
+        c.position.set(cx, 0.08, cz);
+        templeGroup.add(c);
+      }
+    }
+
+    // 4. โบสถ์เก่าพระประธาน (Northwest wing — grand golden throne backdrop behind Buddha altar!)
+    const throneBack = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.75, 0.18), crimsonMat);
+    throneBack.position.set(-6.5, 1.45, -9.45);
+    const throneTrim = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.16, 0.24), goldMat);
+    throneTrim.position.set(-6.5, 2.86, -9.42);
+    templeGroup.add(throneBack, throneTrim);
+    if (pedestalTrayModel) {
+      for (const tx of [-7.55, -5.45]) {
+        const tr = pedestalTrayModel.clone();
+        tr.position.set(tx, 1.11, -8.35);
+        templeGroup.add(tr);
+        if (thaiGarlandModel) {
+          const g = thaiGarlandModel.clone();
+          g.position.set(tx, 1.32, -8.35);
+          templeGroup.add(g);
+        }
+      }
+    }
+
+    // 5. ลานเมรุเผาศพเก่า (Northeast wing — towering Thai Crematorium Furnace & Chimney!)
+    const cremBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.25, 2.1), darkBrickMat);
+    cremBase.position.set(7.4, 1.2, -7.8);
+    const cremTrim = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.18, 2.24), goldMat);
+    cremTrim.position.set(7.4, 2.38, -7.8);
+    const cremChimney = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 5.2, 8), darkBrickMat);
+    cremChimney.position.set(7.4, 4.6, -8.1);
+    const ovenFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.25, 0.18), ironMat);
+    ovenFrame.position.set(7.4, 0.92, -6.72);
+    const ovenEmber = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.86, 0.92),
+      new THREE.MeshBasicMaterial({ color: 0xc93514 })
+    );
+    ovenEmber.position.set(7.4, 0.9, -6.61);
+    // Ceremonial ash urns beside crematorium
+    for (const ux of [5.85, 8.85]) {
+      const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.56, 10), goldMat);
+      urn.position.set(ux, 0.36, -6.85);
+      const urnCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 10), goldMat);
+      urnCap.position.set(ux, 0.81, -6.85);
+      templeGroup.add(urn, urnCap);
+    }
+    const crematoriumLight = new THREE.PointLight(0xff4c1e, 3.2, 8.5, 1.35);
+    crematoriumLight.position.set(7.4, 1.15, -6.2);
+    templeGroup.add(cremBase, cremTrim, cremChimney, ovenFrame, ovenEmber, crematoriumLight);
+
+    // 6. ป่าช้า & เจดีย์เก็บอัฐิหลังเมรุ (North graveyard — 6 ancient bell-shaped Thai Chedi stupas!)
+    for (const [jx, jz, sc] of [
+      [-7.5, -11.9, 1.0],
+      [-4.2, -12.3, 0.88],
+      [-1.1, -12.0, 1.08],
+      [2.2, -12.4, 0.92],
+      [5.4, -11.9, 1.05],
+      [8.2, -12.2, 0.85],
+    ]) {
+      const chedi = new THREE.Group();
+      chedi.position.set(jx, 0.08, jz);
+      chedi.scale.setScalar(sc);
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.95), stoneMat);
+      b1.position.y = 0.21;
+      const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.65, 10), stoneMat);
+      b2.position.y = 0.74;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 8), stoneMat);
+      spire.position.y = 1.62;
+      chedi.add(b1, b2, spire);
+      templeGroup.add(chedi);
+    }
+
+    // Enable shadow casting/receiving on Temple props too!
+    templeGroup.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh && m.geometry) {
+        const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+        if (mat && !(mat as THREE.Material).transparent) {
+          m.receiveShadow = true;
+          m.castShadow = true;
+        }
+      }
+    });
+
+    const houseDoorLabels: Record<string, string> = {};
+    for (const d of doors) {
+      houseDoorLabels[d.id] = d.label;
+    }
+    const templeDoorLabels: Record<string, string> = {
+      front: 'ประตูศาลาสวดอภิธรรม',
+      kitchen: 'ประตูห้องเก็บโลง',
+      storage: 'ประตูกุฏิร้าง',
+      shrine: 'ประตูโบสถ์เก่า',
+      bedroom: 'ประตูลานเมรุ',
+      veranda: 'ประตูสู่ป่าช้าหลังเมรุ',
+    };
+
+    const setActiveMap = (mapId: MapId): void => {
+      const isTemple = mapId === 'temple';
+      templeGroup.visible = isTemple;
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.setHex(isTemple ? 0x0b0810 : 0x080b10);
+      }
+      for (const d of doors) {
+        d.label = isTemple ? templeDoorLabels[d.id] ?? houseDoorLabels[d.id] : houseDoorLabels[d.id];
+      }
+    };
+
     return {
       colliders,
       doors,
@@ -1055,6 +1271,9 @@ export class WorldBuilder {
       addHandprintTrace,
       clearTraces,
       friendModelTemplates: [deliaModel, theoModel, noraModel],
+      templeGroup,
+      crematoriumLight,
+      setActiveMap,
       ...tamnak,
     };
   }

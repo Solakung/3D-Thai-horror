@@ -2815,6 +2815,43 @@ body.is-touch .coop-chat-box {
   cursor: pointer;
 }
 
+/* Map Selector Grid in Case Board */
+.lobby-option-list.map-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .lobby-option-list.map-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 3D Proximity Voice Chat & Ghost Mic Hearing Toggle */
+#btn-mic-toggle.mic-live {
+  background: rgba(34, 114, 78, 0.78);
+  border-color: rgba(114, 240, 178, 0.65);
+  color: #dcffef;
+}
+
+#btn-mic-toggle.mic-talking {
+  background: rgba(196, 48, 34, 0.9);
+  border-color: rgba(255, 168, 128, 0.9);
+  color: #fff6ea;
+  box-shadow: 0 0 12px rgba(255, 92, 64, 0.72);
+  animation: micPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes micPulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.05);
+  }
+}
+
 
 
 

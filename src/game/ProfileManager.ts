@@ -1,4 +1,4 @@
-import type { GhostId } from './types';
+import type { GhostId, MapId } from './types';
 
 export type DifficultyId = 'normal' | 'hard' | 'nightmare';
 export type LoadoutId = 'exorcist' | 'steadfast' | 'medium';
@@ -56,6 +56,7 @@ export interface PermanentCharms {
 
 export interface PlayerProfile {
   playerName: string;
+  selectedMap: MapId;
   difficulty: DifficultyId;
   loadout: LoadoutId;
   nightsPlayed: number;
@@ -279,6 +280,7 @@ export class ProfileManager {
   private createDefault(): PlayerProfile {
     return {
       playerName: 'ผู้ล่าท้าผี #1',
+      selectedMap: 'house',
       difficulty: 'normal',
       loadout: 'exorcist',
       nightsPlayed: 0,
@@ -318,6 +320,7 @@ export class ProfileManager {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return def;
       const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+      const validMap: MapId = parsed.selectedMap === 'temple' ? 'temple' : 'house';
       const validDiff = DIFFICULTIES.some((d) => d.id === parsed.difficulty)
         ? (parsed.difficulty as DifficultyId)
         : def.difficulty;
@@ -336,6 +339,7 @@ export class ProfileManager {
           typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
             ? parsed.playerName.trim().slice(0, 20)
             : def.playerName,
+        selectedMap: validMap,
         difficulty: validDiff,
         loadout: validLoadout,
         nightsPlayed: Math.max(0, Number(parsed.nightsPlayed) || 0),
@@ -388,6 +392,11 @@ export class ProfileManager {
   public setPlayerName(name: string): void {
     const cleaned = name.trim().slice(0, 20);
     this.profile.playerName = cleaned || 'ผู้ล่าท้าผี #1';
+    this.save();
+  }
+
+  public setMap(id: MapId): void {
+    this.profile.selectedMap = id;
     this.save();
   }
 

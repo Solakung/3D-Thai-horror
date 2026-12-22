@@ -118,11 +118,16 @@
 
           <div class="lobby-col">
             <div class="lobby-section-label">
+              <span>เลือกสถานที่ล่าท้าผี</span>
+            </div>
+            <div class="lobby-option-list map-grid" id="lobby-map-list"></div>
+
+            <div class="lobby-section-label" style="margin-top: 10px">
               <span>เลือกคืนอาถรรพ์</span>
             </div>
             <div class="lobby-option-list" id="lobby-difficulty-list"></div>
 
-            <div class="lobby-section-label" style="margin-top: 12px">
+            <div class="lobby-section-label" style="margin-top: 10px">
               <span>แก๊งวัยรุ่น &amp; เล่นออนไลน์ Co-op สูงสุด 4 คน</span>
             </div>
             <div class="coop-panel" id="coop-panel">
@@ -140,11 +145,11 @@
               </div>
               <div class="coop-connected-row hidden" id="coop-connected-row">
                 <span class="coop-room-badge" id="coop-room-badge">🌐 ห้อง -----</span>
-                <button id="btn-coop-copy" class="coop-btn" type="button">คัดลอกรหัส</button>
+                <button id="btn-coop-copy" class="coop-btn" type="button">🔗 คัดลอกลิงก์ชวน</button>
                 <button id="btn-coop-leave" class="coop-btn danger" type="button">ออกห้อง</button>
               </div>
               <div class="coop-status-line" id="coop-status-line">
-                โหมดเล่นคนเดียว — สร้างห้องเพื่อชวนเพื่อนเข้าตำหนักพ่อครูพร้อมกันได้ทันที
+                โหมดเล่นคนเดียว — สร้างห้องแล้วส่งลิงก์ชวนเพื่อนเข้าตำหนักพ่อครูพร้อมกันได้ทันที
               </div>
             </div>
             <div class="squad-row compact" id="squad-slots">
@@ -210,6 +215,9 @@
           <span id="hud-hub-coins" class="hud-hub-coins hidden">🐚 60</span>
           <button id="btn-hud-hub-menu" class="hud-mini-btn hidden" type="button" title="เปิดบอร์ดคดีและตั้งค่า">
             📋 บอร์ดคดี
+          </button>
+          <button id="btn-mic-toggle" class="hud-mini-btn" type="button" title="เปิด/ปิดไมค์พูดคุย 3D (ระวัง: ผีได้ยินเสียงตอนออกล่า!)">
+            🎙️ ไมค์: ปิด
           </button>
           <button id="btn-hud-journal" class="hud-mini-btn" title="เปิดสมุดบันทึก [J]">สมุด [J]</button>
           <button id="btn-mute" class="hud-mini-btn" title="เปิด/ปิดเสียง">เสียง: เปิด</button>
@@ -426,59 +434,59 @@
         <div class="journal-page left-page">
           <div class="journal-header">
             <h2>สมุดบันทึกล่าท้าผี</h2>
-            <span class="journal-date">คืนวันโกน • บ้านไม้ท้ายสวน</span>
+            <span class="journal-date" id="journal-map-subtitle">คืนวันโกน • บ้านไม้ท้ายสวน</span>
             <button id="btn-close-journal-top" class="btn-close mobile-only" aria-label="ปิดสมุด">✕ ปิด</button>
           </div>
 
           <h3 class="section-heading">1. ติ๊กหลักฐานอาถรรพ์ที่พบ</h3>
           <div id="evidence-checklist" class="evidence-list"></div>
 
-          <h3 class="section-heading">2. แผนผังเรือนไม้ &amp; ตำแหน่งปัจจุบัน</h3>
+          <h3 class="section-heading" id="journal-floorplan-heading">2. แผนผังเรือนไม้ &amp; ตำแหน่งปัจจุบัน</h3>
           <div class="floorplan-box">
-            <svg id="house-floorplan-svg" class="floorplan-svg" viewBox="0 0 240 278" aria-label="แผนผังเรือนไม้ร้าง">
+            <svg id="house-floorplan-svg" class="floorplan-svg" viewBox="0 0 240 278" aria-label="แผนผังสถานที่ล่าท้าผี">
               <!-- Back Veranda -->
               <rect x="20" y="7" width="200" height="31" class="fp-room" />
-              <text x="120" y="25" class="fp-label">ชานหลังบ้าน</text>
+              <text id="fp-txt-veranda" x="120" y="25" class="fp-label">ชานหลังบ้าน</text>
 
               <!-- Shrine Room (NW) -->
               <rect x="20" y="38" width="98" height="59" class="fp-room" />
-              <text x="69" y="88" class="fp-label">ห้องพระ</text>
+              <text id="fp-txt-shrine" x="69" y="88" class="fp-label">ห้องพระ</text>
               <circle cx="55" cy="50" r="3.6" fill="#c47c24" />
-              <text x="55" y="61" class="fp-marker-label">หิ้งพระ</text>
+              <text id="fp-txt-shrine-marker" x="55" y="61" class="fp-marker-label">หิ้งพระ</text>
               <circle cx="78" cy="64" r="3.2" fill="#9c261b" />
               <text x="95" y="66" class="fp-marker-label">หม้อ</text>
 
               <!-- Grandma's Bedroom (NE) -->
               <rect x="118" y="38" width="102" height="59" class="fp-room" />
-              <text x="172" y="88" class="fp-label">ห้องนอนยาย</text>
+              <text id="fp-txt-bedroom" x="172" y="88" class="fp-label">ห้องนอนยาย</text>
               <rect x="121" y="61" width="8" height="14" rx="1.5" fill="#5e3a20" />
               <text x="139" y="70" class="fp-marker-label">ตู้</text>
 
               <!-- Kitchen (W) -->
               <rect x="20" y="97" width="58" height="60" class="fp-room" />
-              <text x="49" y="130" class="fp-label">ห้องครัว</text>
+              <text id="fp-txt-kitchen" x="49" y="130" class="fp-label">ห้องครัว</text>
 
               <!-- Main Hall (C) -->
               <rect x="78" y="97" width="84" height="60" class="fp-room" />
-              <text x="120" y="113" class="fp-label">ห้องโถงกลาง</text>
+              <text id="fp-txt-hall" x="120" y="113" class="fp-label">ห้องโถงกลาง</text>
               <circle cx="118" cy="126" r="3.4" fill="#63261b" />
               <text x="118" y="138" class="fp-marker-label">ผีถ้วยแก้ว</text>
 
               <!-- Storage Room (E) -->
               <rect x="162" y="97" width="58" height="60" class="fp-room" />
-              <text x="191" y="126" class="fp-label">ห้องเก็บของ</text>
+              <text id="fp-txt-storage" x="191" y="126" class="fp-label">ห้องเก็บของ</text>
               <rect x="170" y="147" width="13" height="7" rx="1.5" fill="#5e3a20" />
               <text x="195" y="153" class="fp-marker-label">ตู้</text>
 
               <!-- Front Porch -->
               <rect x="60" y="157" width="120" height="25" class="fp-room" />
-              <text x="120" y="173" class="fp-label">ชานหน้าบ้าน</text>
+              <text id="fp-txt-porch" x="120" y="173" class="fp-label">ชานหน้าบ้าน</text>
 
               <!-- Yard (Safe Zone) -->
               <rect x="8" y="182" width="224" height="88" class="fp-room safe" />
-              <text x="120" y="200" class="fp-label">ลานหน้าบ้าน</text>
+              <text id="fp-txt-yard" x="120" y="200" class="fp-label">ลานหน้าบ้าน</text>
               <circle cx="72" cy="227" r="4" fill="#b87a24" />
-              <text x="72" y="239" class="fp-marker-label">ศาลพระภูมิ</text>
+              <text id="fp-txt-yard-marker" x="72" y="239" class="fp-marker-label">ศาลพระภูมิ</text>
               <rect x="155" y="224" width="14" height="9" rx="1.5" fill="#4f6c48" />
               <text x="162" y="242" class="fp-marker-label">โต๊ะส่งคำตอบ</text>
 

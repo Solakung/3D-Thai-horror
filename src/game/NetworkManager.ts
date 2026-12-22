@@ -1,7 +1,7 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer, { type DataConnection, type MediaConnection } from 'peerjs';
 import type { GhostSyncSnapshot } from './GhostController';
 import type { DifficultyId } from './ProfileManager';
-import type { GhostId, RoomId, ToolId } from './types';
+import type { GhostId, MapId, RoomId, ToolId } from './types';
 
 export type CoopRole = 'solo' | 'host' | 'client';
 
@@ -24,7 +24,7 @@ export interface CoopPlayerInfo {
 export type CoopMessage =
   | { type: 'hello'; name: string }
   | { type: 'room_full' }
-  | { type: 'roster'; roomCode: string; players: CoopPlayerInfo[]; difficulty: DifficultyId }
+  | { type: 'roster'; roomCode: string; players: CoopPlayerInfo[]; difficulty: DifficultyId; mapId: MapId }
   | {
       type: 'player_state';
       id: string;
@@ -38,7 +38,7 @@ export type CoopMessage =
       spectator: boolean;
       activeTool: ToolId;
     }
-  | { type: 'start_night'; ghostId: GhostId; hauntedRoomId: RoomId; difficulty: DifficultyId }
+  | { type: 'start_night'; ghostId: GhostId; hauntedRoomId: RoomId; difficulty: DifficultyId; mapId: MapId }
   | { type: 'return_hub' }
   | { type: 'ghost_sync'; snapshot: GhostSyncSnapshot }
   | { type: 'door_toggle'; doorId: string; isOpen: boolean }
@@ -51,19 +51,23 @@ export type CoopMessage =
       roomId: RoomId;
     }
   | { type: 'chat'; senderId: string; senderName: string; text: string }
-  | { type: 'verdict'; guessedGhostId: GhostId; senderName: string };
+  | { type: 'verdict'; guessedGhostId: GhostId; senderName: string }
+  | { type: 'player_fallen'; id: string; name: string; slotIndex: number; x: number; z: number; yaw: number };
 
 export interface CoopCallbacks {
   onStatusChange: (role: CoopRole, roomCode: string, statusText: string) => void;
-  onRosterChange: (players: CoopPlayerInfo[], difficulty?: DifficultyId) => void;
+  onRosterChange: (players: CoopPlayerInfo[], difficulty?: DifficultyId, mapId?: MapId) => void;
   onRemoteState: (msg: Extract<CoopMessage, { type: 'player_state' }>) => void;
-  onStartNight: (ghostId: GhostId, hauntedRoomId: RoomId, difficulty: DifficultyId) => void;
+  onStartNight: (ghostId: GhostId, hauntedRoomId: RoomId, difficulty: DifficultyId, mapId: MapId) => void;
   onReturnHub: () => void;
   onGhostSync: (snapshot: GhostSyncSnapshot) => void;
   onDoorToggle: (doorId: string, isOpen: boolean) => void;
   onToolPlaced: (msg: Extract<CoopMessage, { type: 'tool_placed' }>) => void;
   onChat: (senderName: string, text: string, isLocal: boolean) => void;
   onVerdict: (guessedGhostId: GhostId, senderName: string) => void;
+  onPlayerFallen: (msg: Extract<CoopMessage, { type: 'player_fallen' }>) => void;
+  onRemoteVoiceStream: (peerId: string, stream: MediaStream) => void;
+  onRemoteVoiceClosed: (peerId: string) => void;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -86,7 +90,10 @@ export class NetworkManager {
   private peer: Peer | null = null;
   private hostConn: DataConnection | null = null;
   private clientConns = new Map<string, DataConnection>();
+  private voiceCalls = new Map<string, MediaConnection>();
+  private localVoiceStream: MediaStream | null = null;
   private currentDifficulty: DifficultyId = 'normal';
+  private currentMapId: MapId = 'house';
 
   constructor(private cb: CoopCallbacks) {}
 
@@ -102,24 +109,101 @@ export class NetworkManager {
     return this.role === 'client';
   }
 
-  public getRemotePlayers(): CoopPlayerInfo[] {
-    return [...this.players.values()].filter((p) => p.id !== this.localId);
+  public getInviteLink(): string {
+    if (!this.roomCode) return '';
+    return `${window.location.origin}${window.location.pathname}?room=${this.roomCode}`;
   }
 
   public getAliveCount(): number {
     return [...this.players.values()].filter((p) => p.alive).length;
   }
 
-  public setHostDifficulty(diff: DifficultyId): void {
+  public setHostConfig(diff: DifficultyId, mapId: MapId): void {
     this.currentDifficulty = diff;
+    this.currentMapId = mapId;
     if (this.role === 'host') {
       this.broadcastRoster();
     }
   }
 
-  public async hostRoom(playerName: string, difficulty: DifficultyId): Promise<string> {
+  /** Attach or remove local microphone stream for 3D Proximity Voice Chat */
+  public setLocalVoiceStream(stream: MediaStream | null): void {
+    this.localVoiceStream = stream;
+    if (!stream) {
+      this.closeAllVoiceCalls();
+      return;
+    }
+    this.callAllPeersForVoice();
+  }
+
+  private callAllPeersForVoice(): void {
+    if (!this.peer || !this.localVoiceStream) return;
+    for (const p of this.players.values()) {
+      if (p.id === this.localId) continue;
+      if (this.voiceCalls.has(p.id)) continue;
+      try {
+        const call = this.peer.call(p.id, this.localVoiceStream);
+        this.bindVoiceCall(p.id, call);
+      } catch {
+        // ignore transient call error
+      }
+    }
+  }
+
+  private bindVoiceCall(peerId: string, call: MediaConnection): void {
+    const prev = this.voiceCalls.get(peerId);
+    if (prev && prev !== call) {
+      try {
+        prev.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.voiceCalls.set(peerId, call);
+    call.on('stream', (remoteStream) => {
+      this.cb.onRemoteVoiceStream(peerId, remoteStream);
+    });
+    call.on('close', () => {
+      if (this.voiceCalls.get(peerId) === call) {
+        this.voiceCalls.delete(peerId);
+      }
+      this.cb.onRemoteVoiceClosed(peerId);
+    });
+    call.on('error', () => {
+      if (this.voiceCalls.get(peerId) === call) {
+        this.voiceCalls.delete(peerId);
+      }
+      this.cb.onRemoteVoiceClosed(peerId);
+    });
+  }
+
+  private closeAllVoiceCalls(): void {
+    for (const [pid, call] of this.voiceCalls.entries()) {
+      try {
+        call.close();
+      } catch {
+        // ignore
+      }
+      this.cb.onRemoteVoiceClosed(pid);
+    }
+    this.voiceCalls.clear();
+  }
+
+  private setupIncomingVoiceHandler(peer: Peer): void {
+    peer.on('call', (call) => {
+      try {
+        call.answer(this.localVoiceStream ?? undefined);
+        this.bindVoiceCall(call.peer, call);
+      } catch {
+        // ignore
+      }
+    });
+  }
+
+  public async hostRoom(playerName: string, difficulty: DifficultyId, mapId: MapId): Promise<string> {
     this.disconnect(false);
     this.currentDifficulty = difficulty;
+    this.currentMapId = mapId;
     const code = generateRoomCode();
     const peerId = `${PEER_PREFIX}${code}`;
 
@@ -128,6 +212,7 @@ export class NetworkManager {
     return new Promise((resolve, reject) => {
       const peer = new Peer(peerId, { debug: 0 });
       this.peer = peer;
+      this.setupIncomingVoiceHandler(peer);
 
       const timeout = window.setTimeout(() => {
         if (this.role !== 'host') {
@@ -160,7 +245,7 @@ export class NetworkManager {
           activeTool: 'lantern',
         });
         this.cb.onStatusChange('host', code, `เปิดห้องแล้ว! รหัสห้อง: ${code} (1/4 คน)`);
-        this.cb.onRosterChange([...this.players.values()], this.currentDifficulty);
+        this.cb.onRosterChange([...this.players.values()], this.currentDifficulty, this.currentMapId);
         resolve(code);
       });
 
@@ -188,6 +273,7 @@ export class NetworkManager {
     return new Promise((resolve, reject) => {
       const peer = new Peer({ debug: 0 });
       this.peer = peer;
+      this.setupIncomingVoiceHandler(peer);
 
       const timeout = window.setTimeout(() => {
         if (this.role !== 'client') {
@@ -209,6 +295,9 @@ export class NetworkManager {
           this.roomCode = code;
           conn.send({ type: 'hello', name: playerName || 'ผู้ร่วมทีม' } satisfies CoopMessage);
           this.cb.onStatusChange('client', code, `เชื่อมต่อห้อง ${code} สำเร็จ!`);
+          if (this.localVoiceStream) {
+            setTimeout(() => this.callAllPeersForVoice(), 600);
+          }
           resolve();
         });
 
@@ -241,6 +330,7 @@ export class NetworkManager {
   }
 
   public disconnect(notify = true): void {
+    this.closeAllVoiceCalls();
     for (const conn of this.clientConns.values()) {
       try {
         conn.close();
@@ -319,6 +409,9 @@ export class NetworkManager {
         );
         this.broadcastRoster();
         this.cb.onChat('ระบบ', `${info.name} เข้ามาในตำหนักพ่อครูแล้ว!`, false);
+        if (this.localVoiceStream) {
+          setTimeout(() => this.callAllPeersForVoice(), 350);
+        }
         return;
       }
 
@@ -362,6 +455,12 @@ export class NetworkManager {
       if (msg.type === 'verdict') {
         this.cb.onVerdict(msg.guessedGhostId, msg.senderName);
         this.broadcastFromHost(msg, conn.peer);
+        return;
+      }
+
+      if (msg.type === 'player_fallen') {
+        this.cb.onPlayerFallen(msg);
+        this.broadcastFromHost(msg, conn.peer);
       }
     });
 
@@ -369,6 +468,16 @@ export class NetworkManager {
       const left = this.players.get(conn.peer);
       this.clientConns.delete(conn.peer);
       this.players.delete(conn.peer);
+      const vc = this.voiceCalls.get(conn.peer);
+      if (vc) {
+        try {
+          vc.close();
+        } catch {
+          // ignore
+        }
+        this.voiceCalls.delete(conn.peer);
+        this.cb.onRemoteVoiceClosed(conn.peer);
+      }
       if (this.role === 'host') {
         this.cb.onStatusChange(
           'host',
@@ -400,7 +509,10 @@ export class NetworkManager {
           msg.roomCode,
           `ห้อง ${msg.roomCode} (${this.players.size}/4 คน)`
         );
-        this.cb.onRosterChange(msg.players, msg.difficulty);
+        this.cb.onRosterChange(msg.players, msg.difficulty, msg.mapId);
+        if (this.localVoiceStream) {
+          this.callAllPeersForVoice();
+        }
         break;
       case 'player_state':
         if (msg.id !== this.localId) {
@@ -420,7 +532,7 @@ export class NetworkManager {
         }
         break;
       case 'start_night':
-        this.cb.onStartNight(msg.ghostId, msg.hauntedRoomId, msg.difficulty);
+        this.cb.onStartNight(msg.ghostId, msg.hauntedRoomId, msg.difficulty, msg.mapId);
         break;
       case 'return_hub':
         this.cb.onReturnHub();
@@ -440,17 +552,21 @@ export class NetworkManager {
       case 'verdict':
         this.cb.onVerdict(msg.guessedGhostId, msg.senderName);
         break;
+      case 'player_fallen':
+        this.cb.onPlayerFallen(msg);
+        break;
     }
   }
 
   private broadcastRoster(): void {
     const list = [...this.players.values()];
-    this.cb.onRosterChange(list, this.currentDifficulty);
+    this.cb.onRosterChange(list, this.currentDifficulty, this.currentMapId);
     this.broadcastFromHost({
       type: 'roster',
       roomCode: this.roomCode,
       players: list,
       difficulty: this.currentDifficulty,
+      mapId: this.currentMapId,
     });
   }
 
@@ -497,9 +613,9 @@ export class NetworkManager {
     this.send({ type: 'player_state', id: this.localId, ...state });
   }
 
-  public sendStartNight(ghostId: GhostId, hauntedRoomId: RoomId, difficulty: DifficultyId): void {
+  public sendStartNight(ghostId: GhostId, hauntedRoomId: RoomId, difficulty: DifficultyId, mapId: MapId): void {
     if (this.role !== 'host') return;
-    this.broadcastFromHost({ type: 'start_night', ghostId, hauntedRoomId, difficulty });
+    this.broadcastFromHost({ type: 'start_night', ghostId, hauntedRoomId, difficulty, mapId });
   }
 
   public sendReturnHub(): void {
