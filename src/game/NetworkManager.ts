@@ -56,7 +56,8 @@ export type CoopMessage =
   | { type: 'table_pickup'; itemId: string }
   | { type: 'radio_toggle'; isOn: boolean }
   | { type: 'ghost_room_shift'; roomId: RoomId }
-  | { type: 'exorcism_update'; active: boolean; step: number; done: boolean };
+  | { type: 'exorcism_update'; active: boolean; step: number; done: boolean }
+  | { type: 'voice_provoke'; severity: 'taunt' | 'profanity' | 'ghost_name'; senderName: string };
 
 export interface CoopCallbacks {
   onStatusChange: (role: CoopRole, roomCode: string, statusText: string) => void;
@@ -76,10 +77,27 @@ export interface CoopCallbacks {
   onRadioToggle?: (isOn: boolean) => void;
   onGhostRoomShift?: (roomId: RoomId) => void;
   onExorcismUpdate?: (active: boolean, step: number, done: boolean) => void;
+  onVoiceProvoke?: (severity: 'taunt' | 'profanity' | 'ghost_name', senderName: string) => void;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'ruan-athan-coop-v1-';
+
+// Multi-STUN ICE config to significantly improve WebRTC NAT traversal on 4G/5G mobile networks
+const PEER_OPTIONS = {
+  debug: 0,
+  pingInterval: 5000,
+  config: {
+    iceCandidatePoolSize: 10,
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+    ],
+  },
+};
 
 function generateRoomCode(): string {
   let code = '';
@@ -218,7 +236,7 @@ export class NetworkManager {
     this.cb.onStatusChange('solo', code, 'กำลังเปิดห้องตำหนักออนไลน์...');
 
     return new Promise((resolve, reject) => {
-      const peer = new Peer(peerId, { debug: 0 });
+      const peer = new Peer(peerId, PEER_OPTIONS);
       this.peer = peer;
       this.setupIncomingVoiceHandler(peer);
 
@@ -279,7 +297,7 @@ export class NetworkManager {
     this.cb.onStatusChange('solo', code, `กำลังเข้าร่วมห้อง ${code}...`);
 
     return new Promise((resolve, reject) => {
-      const peer = new Peer({ debug: 0 });
+      const peer = new Peer(PEER_OPTIONS);
       this.peer = peer;
       this.setupIncomingVoiceHandler(peer);
 
@@ -574,6 +592,9 @@ export class NetworkManager {
         break;
       case 'exorcism_update':
         this.cb.onExorcismUpdate?.(msg.active, msg.step, msg.done);
+        break;
+      case 'voice_provoke':
+        this.cb.onVoiceProvoke?.(msg.severity, msg.senderName);
         break;
     }
   }

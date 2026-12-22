@@ -27,26 +27,31 @@ interface NavNode {
   neighbors: string[];
 }
 
-// 2-story Thai House navigation graph so hunting ghosts route through doors & stairs instead of clipping walls
+// Exact 2-story navigation graph aligned with real WorldBuilder doorway coordinates (shared by both House & Temple maps!)
 const HOUSE_NAV_NODES: NavNode[] = [
-  { id: 'porch', x: 0, y: 0.08, z: 4.6, neighbors: ['hall_s'] },
-  { id: 'hall_s', x: 0, y: 0.08, z: 1.8, neighbors: ['porch', 'hall_c', 'stair_bot', 'kitchen_d', 'storage_d'] },
-  { id: 'hall_c', x: 0, y: 0.08, z: -0.6, neighbors: ['hall_s', 'kitchen_d', 'storage_d', 'shrine_d', 'bedroom_d', 'stair_bot'] },
-  { id: 'kitchen_d', x: -4.2, y: 0.08, z: 0.2, neighbors: ['hall_s', 'hall_c', 'kitchen'] },
+  { id: 'porch', x: 0, y: 0.08, z: 4.6, neighbors: ['front_d'] },
+  { id: 'front_d', x: 0, y: 0.08, z: 3.4, neighbors: ['porch', 'hall_s'] },
+  { id: 'hall_s', x: 0, y: 0.08, z: 1.8, neighbors: ['front_d', 'hall_c', 'stair_bot', 'kitchen_d', 'storage_d'] },
+  { id: 'hall_c', x: 0, y: 0.08, z: -0.6, neighbors: ['hall_s', 'kitchen_d', 'shrine_d', 'bedroom_d', 'stair_bot'] },
+  { id: 'kitchen_d', x: -4.2, y: 0.08, z: 0.0, neighbors: ['hall_s', 'hall_c', 'kitchen'] },
   { id: 'kitchen', x: -7.1, y: 0.08, z: 0.2, neighbors: ['kitchen_d'] },
-  { id: 'storage_d', x: 4.2, y: 0.08, z: 0.2, neighbors: ['hall_s', 'hall_c', 'storage'] },
-  { id: 'storage', x: 7.1, y: 0.08, z: 0.2, neighbors: ['storage_d'] },
-  { id: 'shrine_d', x: -2.2, y: 0.08, z: -3.3, neighbors: ['hall_c', 'shrine'] },
-  { id: 'shrine', x: -5.1, y: 0.08, z: -6.5, neighbors: ['shrine_d'] },
-  { id: 'bedroom_d', x: 2.2, y: 0.08, z: -3.3, neighbors: ['hall_c', 'bedroom'] },
-  { id: 'bedroom', x: 4.8, y: 0.08, z: -6.5, neighbors: ['bedroom_d', 'veranda'] },
-  { id: 'veranda', x: 0, y: 0.08, z: -10.4, neighbors: ['bedroom'] },
-  { id: 'stair_bot', x: 3.15, y: 0.08, z: 1.15, neighbors: ['hall_s', 'hall_c', 'stair_top'] },
+  { id: 'storage_d', x: 4.2, y: 0.08, z: 2.2, neighbors: ['hall_s', 'stair_bot', 'storage'] },
+  { id: 'storage', x: 7.1, y: 0.08, z: 0.6, neighbors: ['storage_d'] },
+  { id: 'shrine_d', x: -2.42, y: 0.08, z: -3.2, neighbors: ['hall_c', 'shrine'] },
+  { id: 'shrine', x: -5.1, y: 0.08, z: -6.5, neighbors: ['shrine_d', 'veranda_d'] },
+  { id: 'bedroom_d', x: 1.22, y: 0.08, z: -3.2, neighbors: ['hall_c', 'bedroom'] },
+  { id: 'bedroom', x: 4.9, y: 0.08, z: -6.5, neighbors: ['bedroom_d', 'veranda_d'] },
+  { id: 'veranda_d', x: 0.0, y: 0.08, z: -9.8, neighbors: ['shrine', 'bedroom', 'veranda'] },
+  { id: 'veranda', x: 0.0, y: 0.08, z: -11.5, neighbors: ['veranda_d'] },
+  { id: 'stair_bot', x: 3.15, y: 0.08, z: 1.15, neighbors: ['hall_s', 'hall_c', 'storage_d', 'stair_top'] },
   { id: 'stair_top', x: 3.15, y: 3.68, z: -2.15, neighbors: ['stair_bot', 'u_hall'] },
-  { id: 'u_hall', x: 0, y: 3.68, z: -0.5, neighbors: ['stair_top', 'u_master', 'u_attic', 'u_balcony'] },
-  { id: 'u_master', x: -5.5, y: 3.68, z: -5.5, neighbors: ['u_hall'] },
-  { id: 'u_attic', x: 5.5, y: 3.68, z: -5.5, neighbors: ['u_hall'] },
-  { id: 'u_balcony', x: 0, y: 3.68, z: 4.2, neighbors: ['u_hall'] },
+  { id: 'u_hall', x: -0.6, y: 3.68, z: 0.2, neighbors: ['stair_top', 'u_master_d', 'u_attic_d'] },
+  { id: 'u_master_d', x: -2.42, y: 3.68, z: -3.2, neighbors: ['u_hall', 'u_master'] },
+  { id: 'u_master', x: -5.1, y: 3.68, z: -6.5, neighbors: ['u_master_d', 'u_balcony_d'] },
+  { id: 'u_attic_d', x: 1.22, y: 3.68, z: -3.2, neighbors: ['u_hall', 'u_attic'] },
+  { id: 'u_attic', x: 4.9, y: 3.68, z: -6.5, neighbors: ['u_attic_d', 'u_balcony_d'] },
+  { id: 'u_balcony_d', x: 0.0, y: 3.68, z: -9.8, neighbors: ['u_master', 'u_attic', 'u_balcony'] },
+  { id: 'u_balcony', x: 0.0, y: 3.68, z: -11.5, neighbors: ['u_balcony_d'] },
 ];
 
 function segIntersectsAabb2D(

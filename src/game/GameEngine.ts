@@ -462,6 +462,15 @@ export class GameEngine {
         this.exorcismDone = done;
         this.updateExorcismHud();
       },
+      onVoiceProvoke: (severity) => {
+        // When a Co-op Client taunts/swears by mic, anger the Host's authoritative Ghost!
+        if (this.net.isHost() && this.state.phase === 'playing') {
+          this.ghostCtrl.provokeByVoice(severity, this.audio, this.playerPos, {
+            onHaptic: (p) => this.triggerHaptic(p),
+            onSoundCue: (wx, wz, intensity) => this.flashSoundDirection(wx, wz, intensity),
+          });
+        }
+      },
       onChat: (sender, text, isLocal) => {
         this.appendCoopChat(sender, text, isLocal);
         if (!isLocal && this.net.isHost()) {
@@ -5076,7 +5085,14 @@ export class GameEngine {
     if (!severity) return;
     this.lastVoiceProvokeAt = now;
 
-    // Provoke ghost (increases anger, slashes hunt cooldown, raises hunt sanity threshold!)
+    // Provoke ghost (if Co-op Client, relay provocation to Host so Host's authoritative Ghost gets angry!)
+    if (this.net.isClient()) {
+      this.net.send({
+        type: 'voice_provoke',
+        severity,
+        senderName: this.profileMgr.profile.playerName,
+      });
+    }
     this.ghostCtrl.provokeByVoice(severity, this.audio, this.playerPos, {
       onHaptic: (p) => this.triggerHaptic(p),
       onSoundCue: (wx, wz, intensity) => this.flashSoundDirection(wx, wz, intensity),
