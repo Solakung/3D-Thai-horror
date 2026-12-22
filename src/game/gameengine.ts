@@ -121,6 +121,12 @@ export class GameEngine {
   private staminaExhausted = false;
   private exhaustBreathCooldown = 0;
 
+  // Thai Voice Provocation (Web Speech API: detects taunts, profanity & calling ghost name)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private speechRec: any = null;
+  private speechRestartTimer: number | null = null;
+  private lastVoiceProvokeAt = 0;
+
   // Bonus Objectives (3 random per night for extra merit coins)
   private bonusObjectives: { id: string; label: string; done: boolean }[] = [];
   private toolsPlacedInHaunted = 0;
@@ -671,8 +677,7 @@ export class GameEngine {
 
     this.elRoomName.textContent = '🏛️ ตำหนักพ่อครู';
     this.elRoomDot.classList.remove('danger');
-    this.elObjective.textContent =
-      'เดินสำรวจตำหนัก • โต๊ะขันครูกลางห้อง: เช่าบูชา • บอร์ดซ้าย: ปรับคืน • ประตูหลัง: ออกล่า';
+    this.elObjective.classList.add('hidden');
     this.elHubCoinsPill.textContent = `🐚 ${this.profileMgr.profile.meritCoins} เบี้ยแก้`;
     this.elHudHubCoins.textContent = `🐚 ${this.profileMgr.profile.meritCoins}`;
     this.setInteractTarget(null);
@@ -1763,6 +1768,7 @@ export class GameEngine {
     if (this.micStream) {
       this.micStream.getTracks().forEach((t) => t.stop());
       this.micStream = null;
+      this.stopVoiceRecognition();
       this.audio.detachLocalMic();
       this.net.setLocalVoiceStream(null);
       this.elBtnMicToggle.textContent = '🎙️ ไมค์: ปิด';
@@ -1787,6 +1793,7 @@ export class GameEngine {
       this.micStream = stream;
       this.audio.attachLocalMic(stream);
       this.net.setLocalVoiceStream(stream);
+      this.startVoiceRecognition();
       this.elBtnMicToggle.textContent = '🎙️ ไมค์: เปิด';
       this.elBtnMicToggle.classList.add('mic-live');
       this.showToast(
@@ -3132,6 +3139,10 @@ export class GameEngine {
   }
 
   private showToast(msg: string, spooky = false, urgent = false): void {
+    // No in-game hint/notification toast boxes during active gameplay for pure horror immersion
+    if (this.state.phase === 'playing' || this.state.phase === 'ouija') {
+      return;
+    }
     const now = performance.now();
     if (msg === this.lastToastMsg && now - this.lastToastAt < 2500) {
       return;
@@ -4079,25 +4090,8 @@ export class GameEngine {
     const secs = Math.floor(this.state.elapsedSeconds % 60);
     this.elClock.textContent = `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} น.`;
 
-    const checkedCount = Object.values(this.state.checkedEvidence).filter(Boolean).length;
-    if (this.ghostCtrl.huntWarningActive) {
-      this.elObjective.textContent = 'บรู้ววว! หมาหอนเตือนแล้ว — รีบวิ่งเข้าห้องปิดประตู + ดับตะเกียง!';
-    } else if (this.ghostCtrl.isHunting) {
-      if (this.ghostCtrl.playerDetectedDuringHunt) {
-        this.elObjective.textContent =
-          'ผีเห็นคุณแล้ว! รีบหนีเข้าห้องปิดประตู + ดับตะเกียง หรือชูผ้ายันต์ [6]!';
-      } else {
-        this.elObjective.textContent =
-          'กำลังซ่อนตัวในความมืด... ปิดประตู ดับตะเกียง แล้วอยู่นิ่งๆ จนผีสงบ!';
-      }
-    } else if (s <= 25) {
-      this.elObjective.textContent =
-        'ขวัญใกล้หมดแล้ว! รีบออกไปไหว้ศาลพระภูมิหน้าบ้านก่อนจะสติแตกสลบ!';
-    } else if (checkedCount >= 3) {
-      this.elObjective.textContent = 'จดหลักฐานครบแล้ว! เปิดสมุด [J] หรือกลับโต๊ะหน้าศาลเพื่อระบุชื่อผี';
-    } else {
-      this.elObjective.textContent = `ตามหาห้องผีสิง วางของขลังสืบหลักฐาน (${checkedCount}/3) แล้วจดลงสมุด [J]`;
-    }
+    // Keep in-game objective hint box hidden for pure horror immersion
+    this.elObjective.classList.add('hidden');
   }
 
   public getStateSnapshot(): MultiplayerReadyGameState {
@@ -4953,5 +4947,147 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  // --- THAI VOICE PROVOCATION (Web Speech API) ---
+  private startVoiceRecognition(): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRecCtor) return;
+
+    this.stopVoiceRecognition();
+    try {
+      const rec = new SpeechRecCtor();
+      rec.lang = 'th-TH';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (event: any) => {
+        if (!event?.results) return;
+        let latestText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          latestText += ' ' + (event.results[i]?.[0]?.transcript ?? '');
+        }
+        const cleaned = latestText.trim().toLowerCase();
+        if (cleaned) {
+          this.handleVoiceTranscript(cleaned);
+        }
+      };
+
+      rec.onerror = () => {
+        // Ignore transient no-speech / network errors gracefully
+      };
+
+      rec.onend = () => {
+        // Auto-restart while player's microphone remains enabled
+        if (this.micStream && this.speechRec === rec) {
+          this.speechRestartTimer = window.setTimeout(() => {
+            if (this.micStream && this.speechRec === rec) {
+              try {
+                rec.start();
+              } catch {
+                // Ignore if already started
+              }
+            }
+          }, 350);
+        }
+      };
+
+      this.speechRec = rec;
+      rec.start();
+    } catch {
+      this.speechRec = null;
+    }
+  }
+
+  private stopVoiceRecognition(): void {
+    if (this.speechRestartTimer !== null) {
+      window.clearTimeout(this.speechRestartTimer);
+      this.speechRestartTimer = null;
+    }
+    if (this.speechRec) {
+      const rec = this.speechRec;
+      this.speechRec = null;
+      try {
+        rec.onend = null;
+        rec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+  }
+
+  private handleVoiceTranscript(text: string): void {
+    if (
+      this.state.phase !== 'playing' ||
+      this.playerRoom === 'yard' ||
+      this.isSpectator ||
+      this.isFainting ||
+      !this.ghostCtrl.ghost
+    ) {
+      return;
+    }
+
+    const now = performance.now();
+    if (now - this.lastVoiceProvokeAt < 3500) return;
+
+    // 1. Check if player spoke the active ghost's name!
+    const ghostNameKeywords: Record<string, string[]> = {
+      krasue: ['กระสือ'],
+      nang_tani: ['นางตานี', 'ตานี'],
+      phi_pop: ['ผีปอบ', 'ปอบ'],
+      phi_tai_hong: ['ตายโหง'],
+      kuman: ['กุมาร', 'กุมารทอง'],
+      nang_ram: ['นางรำ'],
+    };
+    const activeNames = ghostNameKeywords[this.ghostCtrl.ghost.id] ?? [];
+
+    // 2. Thai & English profanity / aggressive insults
+    const profanityWords = [
+      'ไอ้ผี', 'อีผี', 'สัส', 'สัด', 'เหี้ย', 'เชี่ย', 'ควย', 'แม่ง',
+      'เย็ด', 'ชิบหาย', 'ฉิบหาย', 'มึง', 'กู', 'กระจอก', 'กาก', 'ห่วย',
+      'ไม่กลัวมึง', 'fuck', 'bitch', 'shit', 'bastard',
+    ];
+
+    // 3. Thai & English taunts / challenges
+    const tauntWords = [
+      'ออกมา', 'แน่จริง', 'กลัวที่ไหน', 'ผีไม่มีจริง', 'เก่งจริง', 'มาดิ',
+      'มาเลย', 'อยู่ไหน', 'โผล่มา', 'ท้า', 'ขี้ขลาด', 'หลอกสิ', 'แน่ก็มา',
+      'ไม่กลัว', 'เก่งนัก', 'come out', 'show yourself', 'scared', 'fight me',
+    ];
+
+    let severity: 'taunt' | 'profanity' | 'ghost_name' | null = null;
+    if (activeNames.some((kw) => text.includes(kw))) {
+      severity = 'ghost_name';
+    } else if (profanityWords.some((kw) => text.includes(kw))) {
+      severity = 'profanity';
+    } else if (tauntWords.some((kw) => text.includes(kw))) {
+      severity = 'taunt';
+    }
+
+    if (!severity) return;
+    this.lastVoiceProvokeAt = now;
+
+    // Provoke ghost (increases anger, slashes hunt cooldown, raises hunt sanity threshold!)
+    this.ghostCtrl.provokeByVoice(severity, this.audio, this.playerPos, {
+      onHaptic: (p) => this.triggerHaptic(p),
+      onSoundCue: (wx, wz, intensity) => this.flashSoundDirection(wx, wz, intensity),
+    });
+
+    // Small immediate sanity shock & red flash when provoking the spirit
+    const drop = severity === 'taunt' ? 4 : 8;
+    this.sanity = Math.max(this.isTutorial ? 48 : 0, this.sanity - drop);
+    this.elDamageFlash.classList.add('flash');
+    window.setTimeout(() => this.elDamageFlash.classList.remove('flash'), 240);
+    this.addLog(
+      severity === 'ghost_name'
+        ? 'เอ่ยชื่อวิญญาณกลางเรือน! อาถรรพ์ปะทุรุนแรง'
+        : severity === 'profanity'
+          ? 'พูดคำหยาบหลบหลู่ในเรือน — วิญญาณพิโรธหนัก!'
+          : 'พูดท้าทายวิญญาณในเรือน — บรรยากาศตึงเครียดขึ้น!'
+    );
   }
 }

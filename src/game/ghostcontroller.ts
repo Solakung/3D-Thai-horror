@@ -150,6 +150,7 @@ export class GhostController {
   private dollMovedNoticed = false;
   private voiceHeardWarned = false;
   private blackoutTimer = 0;
+  public angerLevel = 0;
   private losRamp = 0;
   private tensionPhase: TensionPhase = 'calm';
   private tensionTimer = 22;
@@ -287,6 +288,7 @@ export class GhostController {
     this.dollMovedNoticed = false;
     this.voiceHeardWarned = false;
     this.blackoutTimer = 0;
+    this.angerLevel = 0;
     this.losRamp = 0;
     this.tensionPhase = 'calm';
     this.tensionTimer = 22 + Math.random() * 8;
@@ -447,6 +449,45 @@ export class GhostController {
 
   public delayHuntCooldown(extraSec: number): void {
     this.huntCooldown += extraSec;
+  }
+
+  public provokeByVoice(
+    severity: 'taunt' | 'profanity' | 'ghost_name',
+    audio: AudioManager,
+    playerPos: THREE.Vector3,
+    callbacks?: {
+      onHaptic?: (pattern: number | number[]) => void;
+      onSoundCue?: (wx: number, wz: number, intensity: number) => void;
+    }
+  ): void {
+    if (!this.ghost) return;
+    const angerGain = severity === 'ghost_name' ? 50 : severity === 'profanity' ? 45 : 28;
+    const cdDrop = severity === 'ghost_name' ? 18 : severity === 'profanity' ? 16 : 10;
+    this.angerLevel = Math.min(100, this.angerLevel + angerGain);
+    this.huntCooldown = Math.max(0, this.huntCooldown - cdDrop);
+
+    if (!this.isHunting && !this.huntWarningActive) {
+      this.eventTimer = Math.min(this.eventTimer, severity === 'taunt' ? 3.2 : 1.6);
+      this.eventBusyCooldown = Math.min(this.eventBusyCooldown, 1.0);
+      if (severity !== 'taunt' && this.blackoutTimer <= 0) {
+        this.blackoutTimer = 1.6;
+      }
+      if (this.angerLevel >= 85 && !this.tutorialSafeMode) {
+        this.huntCooldown = 0;
+      }
+    }
+
+    audio.playSpatial(
+      severity === 'taunt' ? 'breath_ear' : 'growl',
+      this.root.position.x,
+      this.root.position.z,
+      playerPos.x,
+      playerPos.z,
+      24,
+      severity === 'taunt' ? 0.85 : 0.96
+    );
+    callbacks?.onHaptic?.(severity === 'taunt' ? 45 : [60, 40, 110]);
+    callbacks?.onSoundCue?.(this.root.position.x, this.root.position.z, 1.0);
   }
 
   public tickMixer(dt: number): void {
@@ -657,6 +698,11 @@ export class GhostController {
 
     const hasMirrorVision = this.ghost.evidence.includes('mirror_vision');
     const hasPoltergeist = this.ghost.evidence.includes('poltergeist');
+
+    // Decay ghost voice-provocation anger slowly when player stays quiet
+    if (this.angerLevel > 0 && !this.isHunting) {
+      this.angerLevel = Math.max(0, this.angerLevel - dt * 2.2);
+    }
 
     // Global breathing room between major scare sequences so events never pile up simultaneously
     if (this.eventBusyCooldown > 0) {
@@ -1205,12 +1251,15 @@ export class GhostController {
     if (sequenceBusy || this.eventBusyCooldown > 0) return;
 
     // Check Hunt trigger -> starts with 2.8s Thai Midnight Dog Howl omen!
+    // Voice provocation (taunts / profanity / calling ghost name) raises sanity threshold & hunt chance!
     const cappedActivityMult = Math.min(1.6, activityMultiplier);
+    const angerSanityBonus = (this.angerLevel / 100) * 28;
+    const angerHuntMult = 1 + (this.angerLevel / 100) * 2.4;
     if (
       !this.tutorialSafeMode &&
       this.huntCooldown <= 0 &&
-      playerSanity <= this.ghost.huntSanityThreshold &&
-      Math.random() < dt * 0.14 * cappedActivityMult
+      playerSanity <= this.ghost.huntSanityThreshold + angerSanityBonus &&
+      Math.random() < dt * 0.14 * cappedActivityMult * angerHuntMult
     ) {
       this.huntWarningActive = true;
       this.huntWarningTimer = 2.8;
@@ -1281,6 +1330,7 @@ export class GhostController {
     this.huntWarningActive = false;
     this.playerDetectedDuringHunt = false;
     this.huntCooldown = 28;
+    this.angerLevel = Math.max(0, this.angerLevel * 0.35);
     this.eventBusyCooldown = Math.max(this.eventBusyCooldown, 5.0);
     this.eventTimer = Math.max(this.eventTimer, 9.5);
     this.root.visible = false;
