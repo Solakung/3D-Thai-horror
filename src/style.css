@@ -2596,5 +2596,225 @@ body.is-touch #tamnak-hub-bar {
   }
 }
 
+/* Freezing Haunted Room Frost Vignette */
+#cold-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 52%,
+    rgba(130, 198, 255, 0.14) 84%,
+    rgba(165, 224, 255, 0.34) 100%
+  );
+  transition: opacity 1.1s ease;
+}
+
+#cold-overlay.active {
+  opacity: 1;
+}
+
+/* Co-op Ghost Spectator Banner */
+#spectator-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  padding: 8px 16px;
+  border-radius: 99px;
+  background: rgba(14, 34, 42, 0.88);
+  border: 1.5px solid rgba(112, 232, 255, 0.55);
+  color: #bcefff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+  text-align: center;
+}
+
+/* Co-op 4-Player Online Room Panel */
+.coop-panel {
+  background: rgba(18, 12, 9, 0.78);
+  border: 1px solid rgba(226, 174, 88, 0.38);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coop-controls-row,
+.coop-connected-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.coop-btn {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(235, 188, 108, 0.45);
+  background: rgba(48, 32, 18, 0.86);
+  color: #f7e4bc;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.coop-btn:hover {
+  filter: brightness(1.15);
+}
+
+.coop-btn.primary {
+  background: linear-gradient(135deg, #8e4b1c, #c27828);
+  border-color: rgba(255, 214, 130, 0.7);
+  color: #fff8e7;
+}
+
+.coop-btn.danger {
+  background: rgba(128, 28, 22, 0.85);
+  border-color: rgba(255, 120, 108, 0.5);
+  color: #ffdcd8;
+}
+
+.coop-code-input {
+  width: 92px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(235, 188, 108, 0.38);
+  background: rgba(8, 6, 5, 0.85);
+  color: #ffe399;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.coop-room-badge {
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: rgba(54, 142, 104, 0.28);
+  border: 1px solid rgba(110, 232, 174, 0.55);
+  color: #b8ffe0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.coop-status-line {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+
+.hud-coop-pill {
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(34, 102, 76, 0.42);
+  border: 1px solid rgba(110, 232, 174, 0.52);
+  color: #c7ffe6;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Co-op Squad Quick Callout & Chat Box */
+.coop-chat-box {
+  position: absolute;
+  left: 14px;
+  bottom: 108px;
+  width: min(300px, calc(100vw - 28px));
+  background: rgba(14, 10, 8, 0.82);
+  border: 1px solid rgba(232, 184, 102, 0.34);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 16;
+}
+
+body.is-touch .coop-chat-box {
+  left: 10px;
+  bottom: auto;
+  top: 108px;
+  width: min(240px, 56vw);
+}
+
+.coop-chat-feed {
+  max-height: 86px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.74rem;
+  color: #efe2c8;
+}
+
+.coop-chat-msg strong {
+  color: #f6c972;
+}
+
+.coop-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.coop-quick-btn {
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(232, 184, 102, 0.32);
+  background: rgba(42, 28, 17, 0.85);
+  color: #f2dfb6;
+  font-family: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.coop-quick-btn:hover {
+  background: rgba(84, 52, 26, 0.92);
+}
+
+.coop-chat-form {
+  display: flex;
+  gap: 5px;
+}
+
+.coop-chat-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(232, 184, 102, 0.32);
+  background: rgba(7, 5, 4, 0.85);
+  color: #fff3da;
+  font-family: inherit;
+  font-size: 0.74rem;
+}
+
+.coop-chat-form button {
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(240, 194, 108, 0.5);
+  background: rgba(138, 78, 28, 0.88);
+  color: #fff6e0;
+  font-family: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+
 
 

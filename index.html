@@ -34,11 +34,15 @@
       </div>
     </div>
     <div id="hunt-overlay"></div>
+    <div id="cold-overlay"></div>
     <div id="panic-overlay"></div>
     <div id="damage-flash"></div>
     <div id="jumpscare-overlay"></div>
     <div id="faint-overlay">
       <div class="faint-text">ขวัญกระเจิง... สติกำลังดับวูบ...</div>
+    </div>
+    <div id="spectator-banner" class="hidden">
+      👻 โหมดวิญญาณ • คุณกำลังลอยเฝ้าดูเพื่อนร่วมทีมสืบสวนต่อ — พิมพ์คุยหรือรอทีมส่งคำตอบ
     </div>
     <div id="wardrobe-overlay">
       <div class="wardrobe-slats"></div>
@@ -91,7 +95,7 @@
           </div>
         </div>
 
-        <!-- Lobby Setup Grid: Left (Name + Loadout) | Right (Difficulty + Squad) -->
+        <!-- Lobby Setup Grid: Left (Name + Loadout) | Right (Difficulty + Co-op Squad) -->
         <div class="lobby-setup-grid">
           <div class="lobby-col">
             <div class="lobby-section-label">
@@ -119,7 +123,29 @@
             <div class="lobby-option-list" id="lobby-difficulty-list"></div>
 
             <div class="lobby-section-label" style="margin-top: 12px">
-              <span>แก๊งวัยรุ่นในตำหนัก</span>
+              <span>แก๊งวัยรุ่น &amp; เล่นออนไลน์ Co-op สูงสุด 4 คน</span>
+            </div>
+            <div class="coop-panel" id="coop-panel">
+              <div class="coop-controls-row" id="coop-disconnected-row">
+                <button id="btn-coop-host" class="coop-btn primary" type="button">🌐 สร้างห้อง Co-op</button>
+                <input
+                  type="text"
+                  id="coop-code-input"
+                  class="coop-code-input"
+                  maxlength="6"
+                  placeholder="รหัส 5 ตัว"
+                  autocomplete="off"
+                />
+                <button id="btn-coop-join" class="coop-btn" type="button">เข้าร่วม</button>
+              </div>
+              <div class="coop-connected-row hidden" id="coop-connected-row">
+                <span class="coop-room-badge" id="coop-room-badge">🌐 ห้อง -----</span>
+                <button id="btn-coop-copy" class="coop-btn" type="button">คัดลอกรหัส</button>
+                <button id="btn-coop-leave" class="coop-btn danger" type="button">ออกห้อง</button>
+              </div>
+              <div class="coop-status-line" id="coop-status-line">
+                โหมดเล่นคนเดียว — สร้างห้องเพื่อชวนเพื่อนเข้าตำหนักพ่อครูพร้อมกันได้ทันที
+              </div>
             </div>
             <div class="squad-row compact" id="squad-slots">
               <div class="squad-slot filled">
@@ -180,6 +206,7 @@
         </div>
         <div class="hud-meta">
           <span id="clock-display">00:00 น.</span>
+          <span id="hud-coop-pill" class="hud-coop-pill hidden">🌐 -----</span>
           <span id="hud-hub-coins" class="hud-hub-coins hidden">🐚 60</span>
           <button id="btn-hud-hub-menu" class="hud-mini-btn hidden" type="button" title="เปิดบอร์ดคดีและตั้งค่า">
             📋 บอร์ดคดี
@@ -195,6 +222,21 @@
           <span id="hud-takrut-badge" class="hud-charm-badge hidden">🧿 ตะกรุดกันตาย</span>
           <span id="hud-oil-badge" class="hud-charm-badge hidden">🪔 น้ำมันเสก</span>
         </div>
+      </div>
+
+      <!-- Co-op Squad Quick Callout & Chat Box (visible only when in a Co-op room) -->
+      <div id="coop-chat-box" class="coop-chat-box hidden">
+        <div id="coop-chat-feed" class="coop-chat-feed"></div>
+        <div class="coop-quick-row">
+          <button class="coop-quick-btn" type="button" data-msg="เจอห้องผีแล้ว!">เจอห้องผี!</button>
+          <button class="coop-quick-btn" type="button" data-msg="หมาหอน! รีบดับไฟซ่อน!">หมาหอน!</button>
+          <button class="coop-quick-btn" type="button" data-msg="ได้หลักฐานเพิ่มแล้ว!">ได้หลักฐาน!</button>
+          <button class="coop-quick-btn" type="button" data-msg="ช่วยด้วย! ผีไล่มาทางนี้!">ช่วยด้วย!</button>
+        </div>
+        <form id="coop-chat-form" class="coop-chat-form">
+          <input id="coop-chat-input" type="text" maxlength="100" placeholder="ส่งข้อความให้ทีม [T]..." />
+          <button type="submit">ส่ง</button>
+        </form>
       </div>
 
       <!-- Center crosshair + interact prompt -->

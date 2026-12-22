@@ -48,6 +48,10 @@ export interface WorldHandles {
   tamnakDepartPos: THREE.Vector3;
   tamnakMonkPos: THREE.Vector3;
   tamnakFriends: NpcFriend[];
+  tracesGroup: THREE.Group;
+  addHandprintTrace: (pos: THREE.Vector3, rotY: number, bloody?: boolean) => void;
+  clearTraces: () => void;
+  friendModelTemplates: (THREE.Group | null)[];
 }
 
 export class WorldBuilder {
@@ -934,6 +938,92 @@ export class WorldBuilder {
       noraModel,
     });
 
+    // Enable dynamic shadows on house surfaces & furniture so lantern casts spooky moving shadows!
+    scene.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (!mat || (mat as THREE.Material).transparent) return;
+      m.receiveShadow = true;
+      // Only cast shadows from indoor structures, doors, furniture & characters (skip huge ground plane)
+      const isGround = m.geometry.type === 'PlaneGeometry' && m.position.y < 0.05;
+      if (!isGround) {
+        m.castShadow = true;
+      }
+    });
+
+    // Environmental ghost traces group (dark/bloody smudged handprints on walls & doors!)
+    const tracesGroup = new THREE.Group();
+    scene.add(tracesGroup);
+
+    const makeHandprintTex = (bloody: boolean): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      ctx.clearRect(0, 0, 128, 128);
+      const col = bloody ? 'rgba(128, 18, 14, 0.78)' : 'rgba(20, 16, 18, 0.72)';
+      const smudge = bloody ? 'rgba(92, 12, 10, 0.35)' : 'rgba(18, 14, 16, 0.32)';
+      ctx.fillStyle = smudge;
+      ctx.beginPath();
+      ctx.ellipse(64, 78, 30, 34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = col;
+      // Palm
+      ctx.beginPath();
+      ctx.ellipse(64, 80, 22, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 5 elongated eerie fingers
+      const fingers: [number, number, number, number, number][] = [
+        [37, 68, 7, 17, -0.55],
+        [48, 42, 6, 22, -0.18],
+        [63, 35, 6, 25, 0.0],
+        [78, 40, 6, 23, 0.16],
+        [90, 52, 5, 18, 0.34],
+      ];
+      for (const [fx, fy, rx, ry, rot] of fingers) {
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    const darkHandTex = makeHandprintTex(false);
+    const bloodHandTex = makeHandprintTex(true);
+
+    const addHandprintTrace = (pos: THREE.Vector3, rotY: number, bloody = false): void => {
+      if (tracesGroup.children.length >= 14) {
+        tracesGroup.remove(tracesGroup.children[0]);
+      }
+      const mat = new THREE.MeshStandardMaterial({
+        map: bloody ? bloodHandTex : darkHandTex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.45,
+        emissive: bloody ? 0x2a0504 : 0x050809,
+        emissiveIntensity: 0.35,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.34), mat);
+      mesh.position.copy(pos);
+      mesh.rotation.y = rotY;
+      mesh.rotation.z = (Math.random() - 0.5) * 0.45;
+      tracesGroup.add(mesh);
+    };
+
+    const clearTraces = (): void => {
+      while (tracesGroup.children.length > 0) {
+        tracesGroup.remove(tracesGroup.children[0]);
+      }
+    };
+
     return {
       colliders,
       doors,
@@ -961,6 +1051,10 @@ export class WorldBuilder {
       monkGuide,
       monkLight,
       monkBeacon,
+      tracesGroup,
+      addHandprintTrace,
+      clearTraces,
+      friendModelTemplates: [deliaModel, theoModel, noraModel],
       ...tamnak,
     };
   }

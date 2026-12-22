@@ -95,6 +95,9 @@ export class OccultToolsManager {
   private incenseBowlTemplate: THREE.Object3D | null = null;
   private holyBowlTemplate: THREE.Object3D | null = null;
   private worldContainer = new THREE.Group();
+  private breathWisps: { sprite: THREE.Sprite; age: number; life: number; vx: number; vy: number; vz: number; rotSpeed: number }[] = [];
+  private breathCooldown = 2.4;
+  private hauntedExposureSec = 0;
 
   constructor(private scene: THREE.Scene, camera: THREE.Camera) {
     this.scene.add(this.worldContainer);
@@ -105,13 +108,19 @@ export class OccultToolsManager {
     this.leftHandGroup.position.set(-0.34, -0.34, -0.48);
     camera.add(this.leftHandGroup);
 
-    // Dual oil-lantern lighting rig: warm omnidirectional glow + soft wide forward throw
+    // Dual oil-lantern lighting rig: warm omnidirectional glow + soft wide forward throw with dynamic shadows
     this.lanternLight = new THREE.PointLight(0xffbc68, 9.5, 19.5, 1.15);
     this.lanternLight.position.set(0.24, -0.05, -0.45);
     camera.add(this.lanternLight);
 
     this.lanternForwardLight = new THREE.SpotLight(0xffca7a, 12.5, 25.0, Math.PI / 2.45, 0.88, 1.15);
     this.lanternForwardLight.position.set(0.18, -0.04, -0.34);
+    this.lanternForwardLight.castShadow = true;
+    this.lanternForwardLight.shadow.mapSize.set(512, 512);
+    this.lanternForwardLight.shadow.camera.near = 0.28;
+    this.lanternForwardLight.shadow.camera.far = 22;
+    this.lanternForwardLight.shadow.bias = -0.0014;
+    this.lanternForwardLight.shadow.normalBias = 0.024;
     this.lanternTarget.position.set(0, -0.18, -6.5);
     camera.add(this.lanternTarget);
     this.lanternForwardLight.target = this.lanternTarget;
@@ -122,7 +131,80 @@ export class OccultToolsManager {
     this.lanternFlameMat = new THREE.MeshBasicMaterial({ color: 0xffd782 });
     this.yantTex = this.texLoader.load('assets/textures/yant_cloth.png');
     this.yantTex.colorSpace = THREE.SRGBColorSpace;
+
+    // Camera-attached cold breath mist sprites (visible when stepping into the freezing haunted room!)
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.smokeTex,
+        color: 0xd8ecff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      camera.add(sprite);
+      this.breathWisps.push({ sprite, age: 99, life: 1.8, vx: 0, vy: 0, vz: 0, rotSpeed: 0.4 });
+    }
+
     this.buildHandModels();
+  }
+
+  public setShadowsEnabled(enabled: boolean): void {
+    this.lanternForwardLight.castShadow = enabled;
+  }
+
+  public updateColdBreath(
+    dt: number,
+    inHauntedRoom: boolean,
+    onBreathExhale?: () => void
+  ): void {
+    if (inHauntedRoom) {
+      this.hauntedExposureSec += dt;
+      this.breathCooldown -= dt;
+      if (this.hauntedExposureSec > 1.8 && this.breathCooldown <= 0) {
+        this.breathCooldown = 3.2 + Math.random() * 1.4;
+        // Emit a soft frosty exhale plume drifting from below the mouth forward into the lantern beam!
+        for (let i = 0; i < this.breathWisps.length; i++) {
+          const b = this.breathWisps[i];
+          b.age = -i * 0.085;
+          b.life = 1.65 + Math.random() * 0.45;
+          b.vx = (Math.random() - 0.5) * 0.09;
+          b.vy = 0.075 + Math.random() * 0.05;
+          b.vz = -0.34 - Math.random() * 0.14;
+          b.rotSpeed = (i % 2 === 0 ? 1 : -1) * (0.35 + Math.random() * 0.35);
+          b.sprite.position.set((Math.random() - 0.5) * 0.05, -0.15, -0.32);
+          b.sprite.visible = false;
+        }
+        onBreathExhale?.();
+      }
+    } else {
+      this.hauntedExposureSec = Math.max(0, this.hauntedExposureSec - dt * 1.5);
+    }
+
+    for (const b of this.breathWisps) {
+      if (b.age > b.life) {
+        b.sprite.visible = false;
+        continue;
+      }
+      b.age += dt;
+      if (b.age < 0 || b.age > b.life) {
+        b.sprite.visible = false;
+        continue;
+      }
+      b.sprite.visible = true;
+      const u = b.age / b.life;
+      b.sprite.position.x += b.vx * dt;
+      b.sprite.position.y += b.vy * dt;
+      b.sprite.position.z += b.vz * dt * (1 - u * 0.65);
+      const sc = 0.08 + u * 0.36;
+      b.sprite.scale.set(sc * 1.15, sc, 1);
+      const mat = b.sprite.material as THREE.SpriteMaterial;
+      mat.rotation += b.rotSpeed * dt;
+      const fadeIn = Math.min(1, u / 0.18);
+      const fadeOut = Math.pow(1 - u, 1.5);
+      mat.opacity = 0.24 * fadeIn * fadeOut;
+    }
   }
 
   private createSmokeTexture(): THREE.CanvasTexture {
@@ -772,6 +854,19 @@ export class OccultToolsManager {
       timer: 0,
     });
     return true;
+  }
+
+  /** Place a tool triggered by a remote Co-op teammate without deducting local counts */
+  public placeRemoteTool(
+    tool: 'incense' | 'holy_water' | 'powder' | 'yant',
+    pos: THREE.Vector3,
+    roomId: RoomId
+  ): void {
+    this.counts[tool]++;
+    if (tool === 'incense') this.placeIncense(pos, roomId);
+    else if (tool === 'holy_water') this.placeHolyWater(pos, roomId);
+    else if (tool === 'powder') this.placePowder(pos, roomId);
+    else if (tool === 'yant') this.placeYant(pos);
   }
 
   public placeYant(pos: THREE.Vector3): boolean {

@@ -260,9 +260,51 @@ export class AudioManager {
     this.bedsStarted = true;
   }
 
-  public updateAmbience(dt: number, inSafeZone: boolean, sanity: number, isHunting: boolean): void {
+  public updateListener(
+    posX: number,
+    posY: number,
+    posZ: number,
+    yaw: number,
+    pitch: number
+  ): void {
+    if (!this.ctx) return;
+    const listener = this.ctx.listener;
+    const now = this.ctx.currentTime;
+    const cp = Math.cos(pitch);
+    const fwdX = -Math.sin(yaw) * cp;
+    const fwdY = Math.sin(pitch);
+    const fwdZ = -Math.cos(yaw) * cp;
+
+    if (listener.positionX) {
+      listener.positionX.setTargetAtTime(posX, now, 0.02);
+      listener.positionY.setTargetAtTime(posY, now, 0.02);
+      listener.positionZ.setTargetAtTime(posZ, now, 0.02);
+      listener.forwardX.setTargetAtTime(fwdX, now, 0.02);
+      listener.forwardY.setTargetAtTime(fwdY, now, 0.02);
+      listener.forwardZ.setTargetAtTime(fwdZ, now, 0.02);
+      listener.upX.setTargetAtTime(0, now, 0.02);
+      listener.upY.setTargetAtTime(1, now, 0.02);
+      listener.upZ.setTargetAtTime(0, now, 0.02);
+    } else if (typeof listener.setPosition === 'function') {
+      listener.setPosition(posX, posY, posZ);
+      listener.setOrientation(fwdX, fwdY, fwdZ, 0, 1, 0);
+    }
+  }
+
+  public updateAmbience(
+    dt: number,
+    inSafeZone: boolean,
+    sanity: number,
+    isHunting: boolean,
+    inHauntedRoom = false
+  ): void {
     if (!this.ctx || !this.ambienceGain || this.muted) return;
-    const baseTarget = isHunting ? 0.45 : inSafeZone ? 0.2 : 0.28 + (100 - sanity) * 0.0022;
+    const hauntedBonus = inHauntedRoom ? 0.09 : 0;
+    const baseTarget = isHunting
+      ? 0.45
+      : inSafeZone
+        ? 0.2
+        : 0.28 + hauntedBonus + (100 - sanity) * 0.0022;
     this.ambienceGain.gain.setTargetAtTime(
       baseTarget * this.ambienceVolumeLevel,
       this.ctx.currentTime,
@@ -271,15 +313,19 @@ export class AudioManager {
 
     // Crossfade indoor creaking wood murmur vs outdoor dead forest & rain drips
     if (this.indoorBedGain) {
-      const indoorTarget = inSafeZone ? 0.02 : isHunting ? 0.72 : 0.45 + (100 - sanity) * 0.002;
+      const indoorTarget = inSafeZone
+        ? 0.02
+        : isHunting
+          ? 0.72
+          : (inHauntedRoom ? 0.58 : 0.44) + (100 - sanity) * 0.002;
       this.indoorBedGain.gain.setTargetAtTime(indoorTarget, this.ctx.currentTime, 0.6);
     }
     if (this.outdoorBedGain) {
-      const outdoorTarget = inSafeZone ? 0.48 : 0.06;
+      const outdoorTarget = inSafeZone ? 0.48 : inHauntedRoom ? 0.02 : 0.06;
       this.outdoorBedGain.gain.setTargetAtTime(outdoorTarget, this.ctx.currentTime, 0.6);
     }
     if (this.rainBedGain) {
-      const rainTarget = inSafeZone ? 0.28 : 0.1;
+      const rainTarget = inSafeZone ? 0.28 : inHauntedRoom ? 0.05 : 0.1;
       this.rainBedGain.gain.setTargetAtTime(rainTarget, this.ctx.currentTime, 0.6);
     }
 
@@ -346,12 +392,47 @@ export class AudioManager {
     listenerX: number,
     listenerZ: number,
     maxDist = 18,
-    baseVol = 0.85
+    baseVol = 0.85,
+    sourceY = 1.35,
+    pitch?: number
   ): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
     const dist = Math.hypot(sourceX - listenerX, sourceZ - listenerZ);
     if (dist > maxDist) return;
-    const att = Math.max(0.08, 1 - dist / maxDist);
-    this.play(name, baseVol * att * att, 0.94 + Math.random() * 0.12);
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = pitch ?? 0.94 + Math.random() * 0.12;
+
+    const g = this.ctx.createGain();
+    g.gain.value = Math.max(0, Math.min(1.5, baseVol));
+
+    if (typeof this.ctx.createPanner === 'function') {
+      const panner = this.ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 2.0;
+      panner.maxDistance = maxDist;
+      panner.rolloffFactor = 1.45;
+      if (panner.positionX) {
+        panner.positionX.value = sourceX;
+        panner.positionY.value = sourceY;
+        panner.positionZ.value = sourceZ;
+      } else if (typeof panner.setPosition === 'function') {
+        panner.setPosition(sourceX, sourceY, sourceZ);
+      }
+      src.connect(panner);
+      panner.connect(g);
+    } else {
+      const att = Math.max(0.08, 1 - dist / maxDist);
+      g.gain.value = Math.max(0, Math.min(1.5, baseVol * att * att));
+      src.connect(g);
+    }
+
+    g.connect(this.masterGain);
+    src.start();
   }
 
   public playRitualChime(): void {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AudioManager } from './AudioManager';
-import { GhostController } from './GhostController';
+import { GhostController, type GhostSyncSnapshot } from './GhostController';
+import { NetworkManager, type CoopPlayerInfo } from './NetworkManager';
 import {
   EVIDENCES,
   getEvidenceById,
@@ -19,6 +20,7 @@ import {
   ProfileManager,
   TAMNAK_CHARMS,
   TAMNAK_CONSUMABLES,
+  type DifficultyId,
 } from './ProfileManager';
 import type {
   EvidenceId,
@@ -257,11 +259,24 @@ export class GameEngine {
   private elToastFeed = document.getElementById('toast-feed')!;
   private elMirrorOverlay = document.getElementById('mirror-overlay')!;
   private elHuntOverlay = document.getElementById('hunt-overlay')!;
+  private elColdOverlay = document.getElementById('cold-overlay')!;
+  private elSpectatorBanner = document.getElementById('spectator-banner')!;
   private elPanicOverlay = document.getElementById('panic-overlay')!;
   private elDamageFlash = document.getElementById('damage-flash')!;
   private elJumpscareOverlay = document.getElementById('jumpscare-overlay')!;
   private elFaintOverlay = document.getElementById('faint-overlay')!;
   private elWardrobeOverlay = document.getElementById('wardrobe-overlay')!;
+  private elCoopDisconnectedRow = document.getElementById('coop-disconnected-row')!;
+  private elCoopConnectedRow = document.getElementById('coop-connected-row')!;
+  private elCoopRoomBadge = document.getElementById('coop-room-badge')!;
+  private elCoopStatusLine = document.getElementById('coop-status-line')!;
+  private elCoopCodeInput = document.getElementById('coop-code-input') as HTMLInputElement;
+  private elHudCoopPill = document.getElementById('hud-coop-pill')!;
+  private elCoopChatBox = document.getElementById('coop-chat-box')!;
+  private elCoopChatFeed = document.getElementById('coop-chat-feed')!;
+  private elCoopChatForm = document.getElementById('coop-chat-form') as HTMLFormElement;
+  private elCoopChatInput = document.getElementById('coop-chat-input') as HTMLInputElement;
+  private elSquadSlots = document.getElementById('squad-slots')!;
   private elEvidenceList = document.getElementById('evidence-checklist')!;
   private elGhostCards = document.getElementById('ghost-cards-list')!;
   private elEventLog = document.getElementById('event-log-list')!;
@@ -277,6 +292,25 @@ export class GameEngine {
   private elBtnMobileLegs = document.getElementById('btn-mobile-legs') as HTMLButtonElement;
   private elBtnHudPause = document.getElementById('btn-hud-pause') as HTMLButtonElement;
 
+  // Co-op 4-Player Online State & Remote 3D Avatars
+  private net!: NetworkManager;
+  private remoteAvatars = new Map<
+    string,
+    {
+      group: THREE.Group;
+      light: THREE.PointLight;
+      targetPos: THREE.Vector3;
+      targetYaw: number;
+      slotIndex: number;
+      spectator: boolean;
+    }
+  >();
+  private netSyncAccum = 0;
+  private ghostSyncAccum = 0;
+  private latestRemoteGhost: GhostSyncSnapshot | null = null;
+  private coldBreathNoticed = false;
+  private isSpectator = false;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.isTouchDevice =
@@ -289,6 +323,8 @@ export class GameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -301,6 +337,44 @@ export class GameEngine {
 
     this.tools = new OccultToolsManager(this.scene, this.camera);
     this.ghostCtrl = new GhostController(this.scene);
+
+    this.net = new NetworkManager({
+      onStatusChange: (role, code, text) => this.handleCoopStatus(role, code, text),
+      onRosterChange: (players, diff) => this.handleCoopRoster(players, diff),
+      onRemoteState: (msg) => this.handleRemotePlayerState(msg),
+      onStartNight: (ghostId, roomId, diff) => {
+        this.profileMgr.setDifficulty(diff);
+        this.renderLobbyUI();
+        void this.startNewNight(true, false, { forcedGhostId: ghostId, forcedRoomId: roomId, skipBroadcast: true });
+      },
+      onReturnHub: () => {
+        void this.enterTamnakHub(false);
+      },
+      onGhostSync: (snap) => {
+        this.latestRemoteGhost = snap;
+      },
+      onDoorToggle: (doorId, isOpen) => {
+        const door = this.world?.doors.find((d) => d.id === doorId);
+        if (door && !door.lockedForHunt) {
+          door.isOpen = isOpen;
+          const dPos = new THREE.Vector3();
+          door.pivot.getWorldPosition(dPos);
+          this.audio.playSpatial('door_creak', dPos.x, dPos.z, this.playerPos.x, this.playerPos.z, 20, 0.72);
+        }
+      },
+      onToolPlaced: (msg) => {
+        this.tools.placeRemoteTool(msg.tool, new THREE.Vector3(msg.x, msg.y, msg.z), msg.roomId);
+        this.audio.playSpatial('bell_haze', msg.x, msg.z, this.playerPos.x, this.playerPos.z, 18, 0.4);
+      },
+      onChat: (sender, text, isLocal) => this.appendCoopChat(sender, text, isLocal),
+      onVerdict: (guessedGhostId, senderName) => {
+        if (this.state.phase === 'playing' || this.state.phase === 'journal') {
+          this.state.selectedGhostGuess = guessedGhostId;
+          this.showToast(`${senderName} ส่งคำตอบสรุปผลของทีมแล้ว!`, false);
+          this.finishInvestigation('submitted', true);
+        }
+      },
+    });
 
     this.state = this.createInitialState();
     if (this.isTouchDevice) {
@@ -476,7 +550,11 @@ export class GameEngine {
     }
   }
 
-  public async startNewNight(enterPlaying = true, tutorialMode = false): Promise<void> {
+  public async startNewNight(
+    enterPlaying = true,
+    tutorialMode = false,
+    coopOpts?: { forcedGhostId?: GhostId; forcedRoomId?: RoomId; skipBroadcast?: boolean }
+  ): Promise<void> {
     const diff = getDifficultyConfig(this.profileMgr.profile.difficulty);
     const loadout = getLoadoutConfig(this.profileMgr.profile.loadout);
     const charms = this.profileMgr.getCharmModifiers();
@@ -494,18 +572,25 @@ export class GameEngine {
 
     this.isTutorial = tutorialMode;
     this.hubModalOpen = false;
+    this.isSpectator = false;
+    this.coldBreathNoticed = false;
+    this.latestRemoteGhost = null;
     this.tutorialStep = 0;
     this.tutorialMirrorTimer = 0;
     this.elixirLeft = tutorialMode ? 0 : stash.holyElixir;
     this.takrutActive = !tutorialMode && charms.hasTakrut;
     this.world.tamnakGroup.visible = false;
+    this.world.clearTraces();
 
     this.state = this.createInitialState();
     if (tutorialMode) {
       this.state.ghostId = 'nang_tani';
+    } else if (coopOpts?.forcedGhostId) {
+      this.state.ghostId = coopOpts.forcedGhostId;
     }
     this.state.players.local.name = this.profileMgr.profile.playerName;
-    this.playerPos.set(0, 1.65, 13.8);
+    const slotOffset = this.net.isConnected() ? (this.net.players.get(this.net.localId)?.slotIndex ?? 0) * 1.15 - 1.5 : 0;
+    this.playerPos.set(slotOffset, 1.65, 13.8);
     this.yaw = 0;
     this.pitch = 0;
     this.camera.fov = 70;
@@ -542,6 +627,8 @@ export class GameEngine {
     this.elBtnMobileMirror.classList.remove('active');
     this.elBtnMobileLegs.classList.remove('active');
     this.elPanicOverlay.classList.remove('active');
+    this.elColdOverlay.classList.remove('active');
+    this.elSpectatorBanner.classList.add('hidden');
     this.elFaintOverlay.classList.remove('active');
     this.elJumpscareOverlay.classList.remove('active');
     this.elWardrobeOverlay.classList.remove('active');
@@ -599,11 +686,22 @@ export class GameEngine {
       tutorialMode ? 2.6 : loadout.mirrorSpeedMult * charms.mirrorSpeedMult
     );
     const ghostDef = getGhostById(this.state.ghostId);
-    const fixedHall = tutorialMode
+    const fixedRoom = tutorialMode
       ? HAUNTABLE_ROOMS.find((r) => r.id === 'hall')
-      : undefined;
-    await this.ghostCtrl.spawnForNight(ghostDef, fixedHall);
+      : coopOpts?.forcedRoomId
+        ? HAUNTABLE_ROOMS.find((r) => r.id === coopOpts.forcedRoomId)
+        : undefined;
+    await this.ghostCtrl.spawnForNight(ghostDef, fixedRoom);
     this.state.hauntedRoom = this.ghostCtrl.hauntedRoom.id;
+
+    // Broadcast shared night seed (same ghost + haunted room + difficulty) to all Co-op teammates!
+    if (enterPlaying && !tutorialMode && !coopOpts?.skipBroadcast && this.net.isHost()) {
+      this.net.sendStartNight(
+        this.state.ghostId,
+        this.ghostCtrl.hauntedRoom.id,
+        this.profileMgr.profile.difficulty
+      );
+    }
 
     this.elHuntOverlay.classList.remove('active');
     this.elMirrorOverlay.classList.remove('active');
@@ -653,11 +751,18 @@ export class GameEngine {
     this.elMobileControls.classList.toggle('hidden', !this.isTouchDevice || !active3d);
 
     // Toggle Hub-specific vs Investigation-specific HUD elements
+    const coopOnline = this.net.isConnected();
     this.elTamnakHubBar.classList.toggle('hidden', !inHub);
     this.elHudHubCoins.classList.toggle('hidden', !inHub);
     this.elBtnHudHubMenu.classList.toggle('hidden', !inHub);
-    this.elHotbar.classList.toggle('hidden', !inPlay);
-    this.elSanityBox.classList.toggle('hidden', !inPlay);
+    this.elHudCoopPill.classList.toggle('hidden', !coopOnline || !active3d);
+    this.elCoopChatBox.classList.toggle('hidden', !coopOnline || !active3d);
+    this.elSpectatorBanner.classList.toggle('hidden', !inPlay || !this.isSpectator);
+    if (!inPlay) {
+      this.elColdOverlay.classList.remove('active');
+    }
+    this.elHotbar.classList.toggle('hidden', !inPlay || this.isSpectator);
+    this.elSanityBox.classList.toggle('hidden', !inPlay || this.isSpectator);
     this.elClock.classList.toggle('hidden', !inPlay);
     this.elHudJournalBtn.classList.toggle('hidden', !inPlay);
     this.elHudControlsTip.classList.toggle('hidden', !inPlay);
@@ -1085,7 +1190,71 @@ export class GameEngine {
 
     this.elSubmitVerdict.addEventListener('click', () => {
       if (!this.state.selectedGhostGuess) return;
+      if (this.net.isConnected()) {
+        this.net.send({
+          type: 'verdict',
+          guessedGhostId: this.state.selectedGhostGuess,
+          senderName: this.profileMgr.profile.playerName,
+        });
+      }
       this.finishInvestigation('submitted');
+    });
+
+    // Co-op 4-Player Online Room Controls (Serverless WebRTC via PeerJS)
+    document.getElementById('btn-coop-host')!.addEventListener('click', async () => {
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      try {
+        const code = await this.net.hostRoom(
+          this.profileMgr.profile.playerName,
+          this.profileMgr.profile.difficulty
+        );
+        this.showToast(`เปิดห้อง Co-op แล้ว! ส่งรหัส ${code} ให้เพื่อนได้เลย`, false);
+      } catch {
+        // Status already shown in panel
+      }
+    });
+
+    document.getElementById('btn-coop-join')!.addEventListener('click', async () => {
+      this.profileMgr.setPlayerName(this.elLobbyNameInput.value);
+      try {
+        await this.net.joinRoom(this.elCoopCodeInput.value, this.profileMgr.profile.playerName);
+        this.showToast(`เข้าร่วมห้อง ${this.net.roomCode} สำเร็จ!`, false);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'เข้าร่วมห้องไม่สำเร็จ', true);
+      }
+    });
+
+    document.getElementById('btn-coop-copy')!.addEventListener('click', async () => {
+      if (!this.net.roomCode) return;
+      try {
+        await navigator.clipboard.writeText(this.net.roomCode);
+        this.showToast(`คัดลอกรหัสห้อง ${this.net.roomCode} แล้ว! ส่งให้เพื่อนได้เลย`, false);
+      } catch {
+        this.showToast(`รหัสห้องของคุณคือ: ${this.net.roomCode}`, false);
+      }
+    });
+
+    document.getElementById('btn-coop-leave')!.addEventListener('click', () => {
+      this.net.disconnect(true);
+      this.clearAllRemoteAvatars();
+      this.showToast('ออกจากห้องออนไลน์แล้ว — กลับสู่โหมดเล่นคนเดียว', false);
+    });
+
+    this.elCoopChatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.elCoopChatInput.value.trim();
+      if (!text) return;
+      this.elCoopChatInput.value = '';
+      this.elCoopChatInput.blur();
+      this.net.sendChat(this.profileMgr.profile.playerName, text);
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('.coop-quick-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const msg = btn.dataset.msg;
+        if (msg) this.net.sendChat(this.profileMgr.profile.playerName, msg);
+      });
     });
 
     document.getElementById('btn-play-again')!.addEventListener('click', () => {
@@ -1252,9 +1421,248 @@ export class GameEngine {
     this.audio.setAmbienceVolume(s.ambienceVolume);
     const maxDpr = s.lowGraphics ? 1.0 : this.isTouchDevice ? 1.35 : 1.75;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
+    this.tools.setShadowsEnabled(!s.lowGraphics);
     if (this.world) {
       this.world.rainParticles.visible = !s.lowGraphics;
     }
+  }
+
+  // --- Co-op 4-Player Online Helpers ---
+  private handleCoopStatus(role: 'solo' | 'host' | 'client', code: string, statusText: string): void {
+    const connected = role !== 'solo';
+    this.elCoopDisconnectedRow.classList.toggle('hidden', connected);
+    this.elCoopConnectedRow.classList.toggle('hidden', !connected);
+    this.elCoopStatusLine.textContent = statusText;
+    if (connected) {
+      this.elCoopRoomBadge.textContent = `🌐 ห้อง ${code}`;
+      this.elHudCoopPill.textContent = `🌐 ${code} • ${Math.max(1, this.net.players.size)}/4`;
+    }
+    const active3d = this.state.phase === 'hub' || this.state.phase === 'playing';
+    this.elHudCoopPill.classList.toggle('hidden', !connected || !active3d);
+    this.elCoopChatBox.classList.toggle('hidden', !connected || !active3d);
+    if (!connected) {
+      this.clearAllRemoteAvatars();
+      this.restoreNpcFriendsVisibility();
+    }
+  }
+
+  private handleCoopRoster(players: CoopPlayerInfo[], diff?: DifficultyId): void {
+    if (diff && this.net.isClient()) {
+      this.profileMgr.setDifficulty(diff);
+      this.renderLobbyUI();
+    }
+    if (this.net.isConnected()) {
+      this.elHudCoopPill.textContent = `🌐 ${this.net.roomCode} • ${players.length}/4`;
+    }
+
+    // Update 4-slot squad cards in Case Board
+    const defaultNpcs: [string, string][] = [
+      ['จัดย่าม', 'น้ำฟ้า'],
+      ['เฝ้าของขลัง', 'บาส'],
+      ['อ่านตำรา', 'มายด์'],
+    ];
+    this.elSquadSlots.innerHTML = '';
+    for (let slot = 0; slot < 4; slot++) {
+      const real = players.find((p) => p.slotIndex === slot);
+      const card = document.createElement('div');
+      if (real) {
+        card.className = 'squad-slot filled';
+        card.innerHTML = `
+          <span class="slot-role">${real.isHost ? 'หัวหน้าห้อง' : `ผู้เล่น #${slot + 1}`}</span>
+          <span class="slot-name">${real.name}${real.id === this.net.localId ? ' (คุณ)' : ''}</span>
+        `;
+      } else if (slot === 0 && !this.net.isConnected()) {
+        card.className = 'squad-slot filled';
+        card.innerHTML = `
+          <span class="slot-role">หัวหน้าแก๊ง</span>
+          <span class="slot-name" id="lobby-local-slot-name">${this.profileMgr.profile.playerName}</span>
+        `;
+      } else {
+        const [role, name] = defaultNpcs[Math.max(0, slot - 1)];
+        card.className = 'squad-slot npc';
+        card.innerHTML = `<span class="slot-role">${role}</span><span class="slot-name">${name}</span>`;
+      }
+      this.elSquadSlots.appendChild(card);
+    }
+
+    // Sync 3D remote player avatars and hide replaced NPC slots
+    const activeIds = new Set(players.filter((p) => p.id !== this.net.localId).map((p) => p.id));
+    for (const [id, av] of this.remoteAvatars.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(av.group);
+        this.remoteAvatars.delete(id);
+      }
+    }
+    for (const p of players) {
+      if (p.id === this.net.localId) continue;
+      if (!this.remoteAvatars.has(p.id)) {
+        this.createRemoteAvatar(p);
+      }
+    }
+    this.updateNpcVisibilityForCoop(players.length);
+  }
+
+  private updateNpcVisibilityForCoop(realPlayerCount: number): void {
+    if (!this.world) return;
+    // Hide NPCs starting from slot 0 as real teammates join!
+    const hideCount = Math.max(0, realPlayerCount - 1);
+    this.world.tamnakFriends.forEach((f, idx) => {
+      f.group.visible = idx >= hideCount;
+    });
+    this.world.friends.forEach((f, idx) => {
+      f.group.visible = idx >= hideCount;
+    });
+  }
+
+  private restoreNpcFriendsVisibility(): void {
+    if (!this.world) return;
+    this.world.tamnakFriends.forEach((f) => (f.group.visible = true));
+    this.world.friends.forEach((f) => (f.group.visible = true));
+  }
+
+  private clearAllRemoteAvatars(): void {
+    for (const av of this.remoteAvatars.values()) {
+      this.scene.remove(av.group);
+    }
+    this.remoteAvatars.clear();
+  }
+
+  private createNameplateSprite(name: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(14, 10, 8, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(8, 10, 240, 44, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(240, 194, 104, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#fff2d2';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name.slice(0, 16), 128, 32);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
+    );
+    sprite.scale.set(1.05, 0.26, 1);
+    sprite.position.set(0, 2.02, 0);
+    return sprite;
+  }
+
+  private createRemoteAvatar(info: CoopPlayerInfo): void {
+    if (!this.world) return;
+    const group = new THREE.Group();
+    const tpl = this.world.friendModelTemplates[info.slotIndex % this.world.friendModelTemplates.length];
+    if (tpl) {
+      const clone = tpl.clone();
+      clone.position.set(0, 0, 0);
+      group.add(clone);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.24, 1.0, 6, 10),
+        new THREE.MeshStandardMaterial({ color: 0x6b7c8e, roughness: 0.85 })
+      );
+      body.position.y = 0.85;
+      group.add(body);
+    }
+
+    // Floating Thai nameplate above teammate's head
+    group.add(this.createNameplateSprite(info.name));
+
+    // Real 3D warm lantern carried by teammate so you see their light moving through dark rooms!
+    const light = new THREE.PointLight(0xffbc66, 5.5, 13, 1.3);
+    light.position.set(0.22, 1.15, 0.32);
+    group.add(light);
+
+    group.position.set(info.x, 0.08, info.z);
+    this.scene.add(group);
+    this.remoteAvatars.set(info.id, {
+      group,
+      light,
+      targetPos: new THREE.Vector3(info.x, 0.08, info.z),
+      targetYaw: info.yaw,
+      slotIndex: info.slotIndex,
+      spectator: info.spectator,
+    });
+  }
+
+  private handleRemotePlayerState(msg: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    phase: 'hub' | 'playing';
+    lanternLit: boolean;
+    alive: boolean;
+    spectator: boolean;
+  }): void {
+    const av = this.remoteAvatars.get(msg.id);
+    if (!av) return;
+    av.targetPos.set(msg.x, msg.spectator ? 0.45 : 0.08, msg.z);
+    av.targetYaw = msg.yaw + Math.PI;
+    av.spectator = msg.spectator;
+    av.light.intensity = msg.phase === 'playing' && msg.lanternLit && !msg.spectator ? 5.5 : 0;
+    const samePhase =
+      (this.state.phase === 'hub' && msg.phase === 'hub') ||
+      (this.state.phase !== 'hub' && msg.phase === 'playing');
+    av.group.visible = samePhase && (msg.alive || msg.spectator);
+  }
+
+  private updateRemoteAvatars(dt: number): void {
+    const alpha = Math.min(1, dt * 12);
+    for (const av of this.remoteAvatars.values()) {
+      av.group.position.lerp(av.targetPos, alpha);
+      // Smooth angular interpolation
+      let diff = av.targetYaw - av.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      av.group.rotation.y += diff * alpha;
+    }
+  }
+
+  private appendCoopChat(sender: string, text: string, isLocal: boolean): void {
+    const row = document.createElement('div');
+    row.className = 'coop-chat-msg';
+    row.innerHTML = `<strong>${sender}:</strong> ${text.replace(/</g, '&lt;')}`;
+    this.elCoopChatFeed.appendChild(row);
+    while (this.elCoopChatFeed.children.length > 24) {
+      this.elCoopChatFeed.removeChild(this.elCoopChatFeed.firstChild!);
+    }
+    this.elCoopChatFeed.scrollTop = this.elCoopChatFeed.scrollHeight;
+    if (!isLocal && sender !== 'ระบบ') {
+      this.audio.playRitualChime();
+    }
+  }
+
+  private enterSpectatorMode(reason: 'caught' | 'fainted'): void {
+    this.isSpectator = true;
+    this.isJumpscaring = false;
+    this.isFainting = false;
+    this.hidingWardrobe = null;
+    this.tools.lanternLit = false;
+    this.tools.handGroup.visible = false;
+    this.tools.leftHandGroup.visible = false;
+    this.elJumpscareOverlay.classList.remove('active');
+    this.elFaintOverlay.classList.remove('active');
+    this.elHuntOverlay.classList.remove('active');
+    this.elPanicOverlay.classList.remove('active');
+    this.elWardrobeOverlay.classList.remove('active');
+    this.elSpectatorBanner.classList.remove('hidden');
+    this.elHotbar.classList.add('hidden');
+    this.elSanityBox.classList.add('hidden');
+    this.showToast(
+      reason === 'caught'
+        ? 'คุณถูกผีเล่นงานแล้ว — เข้าสู่โหมดวิญญาณ สามารถลอยดูเพื่อนร่วมทีมสืบสวนต่อได้!'
+        : 'คุณขวัญกระเจิงหมดสติ — เข้าสู่โหมดวิญญาณ เฝ้าดูเพื่อนที่เหลือต่อไป!',
+      true
+    );
+    this.net.sendChat('ระบบ', `${this.profileMgr.profile.playerName} สิ้นท่าแล้ว กำลังลอยเฝ้าดูเพื่อนในโหมดวิญญาณ...`);
   }
 
   private renderLobbyUI(): void {
@@ -1590,6 +1998,29 @@ export class GameEngine {
     });
 
     document.addEventListener('keydown', (e) => {
+      if (
+        document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement
+      ) {
+        if (e.code === 'Escape') {
+          document.activeElement.blur();
+        }
+        return;
+      }
+
+      if (
+        e.code === 'KeyT' &&
+        this.net.isConnected() &&
+        (this.state.phase === 'hub' || this.state.phase === 'playing')
+      ) {
+        e.preventDefault();
+        if (document.pointerLockElement === this.canvas) {
+          document.exitPointerLock();
+        }
+        this.elCoopChatInput.focus();
+        return;
+      }
+
       this.keys.add(e.code);
 
       if (e.code === 'KeyJ' || e.code === 'Tab') {
@@ -1691,6 +2122,9 @@ export class GameEngine {
         if (this.tools.placeIncense(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('ปักธูป 3 ดอกลงพื้นแล้ว — สังเกตควันและปลายธูปให้ดี', false);
+          if (this.net.isConnected()) {
+            this.net.send({ type: 'tool_placed', tool: 'incense', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
+          }
           if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('ธูปหมดแล้ว!', false);
@@ -1701,6 +2135,9 @@ export class GameEngine {
         if (this.tools.placeHolyWater(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('วางขันน้ำมนต์แล้ว — คอยดูว่าน้ำเดือดหรือเปลี่ยนสีหรือไม่', false);
+          if (this.net.isConnected()) {
+            this.net.send({ type: 'tool_placed', tool: 'holy_water', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
+          }
           if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('ไม่มีขันน้ำมนต์เหลือแล้ว!', false);
@@ -1711,6 +2148,9 @@ export class GameEngine {
         if (this.tools.placePowder(placePos, targetRoom)) {
           this.audio.playRitualChime();
           this.showToast('โรยแป้งฝุ่นและข้าวสารเสกไว้บนพื้นแล้ว', false);
+          if (this.net.isConnected()) {
+            this.net.send({ type: 'tool_placed', tool: 'powder', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
+          }
           if (targetRoom !== 'yard') this.advanceTutorialStep(3);
         } else {
           this.showToast('แป้งและข้าวสารเสกหมดแล้ว!', false);
@@ -1732,6 +2172,9 @@ export class GameEngine {
         } else if (this.tools.placeYant(placePos)) {
           this.audio.playRitualChime();
           this.showToast('วางผ้ายันต์ลงพื้นเพื่อกางเขตป้องกันอาถรรพ์แล้ว', false);
+          if (this.net.isConnected()) {
+            this.net.send({ type: 'tool_placed', tool: 'yant', x: placePos.x, y: placePos.y, z: placePos.z, roomId: targetRoom });
+          }
         } else {
           this.showToast('ผ้ายันต์หมดแล้ว!', false);
         }
@@ -1742,7 +2185,7 @@ export class GameEngine {
   }
 
   private handleInteract(): void {
-    if (!this.currentInteractTarget || this.isFainting) return;
+    if (!this.currentInteractTarget || this.isFainting || this.isSpectator) return;
 
     if (this.currentInteractTarget.type === 'door' && this.currentInteractTarget.id) {
       const door = this.world.doors.find((d) => d.id === this.currentInteractTarget?.id);
@@ -1757,6 +2200,9 @@ export class GameEngine {
         }
         door.isOpen = !door.isOpen;
         this.audio.play(Math.random() < 0.5 ? 'lone_door' : 'door_creak', 0.72);
+        if (this.net.isConnected()) {
+          this.net.send({ type: 'door_toggle', doorId: door.id, isOpen: door.isOpen });
+        }
       }
     } else if (this.currentInteractTarget.type === 'monk_guide') {
       const def = TUTORIAL_STEPS[this.tutorialStep];
@@ -2093,7 +2539,22 @@ export class GameEngine {
     if (span) span.textContent = useLabels[this.tools.activeTool];
   }
 
-  private finishInvestigation(outcome: 'submitted' | 'caught' | 'fainted'): void {
+  private finishInvestigation(
+    outcome: 'submitted' | 'caught' | 'fainted',
+    fromRemote = false
+  ): void {
+    if (
+      !fromRemote &&
+      (outcome === 'caught' || outcome === 'fainted') &&
+      this.net.isConnected() &&
+      this.net.getAliveCount() > 1
+    ) {
+      this.enterSpectatorMode(outcome);
+      return;
+    }
+    this.isSpectator = false;
+    this.elSpectatorBanner.classList.add('hidden');
+    this.elColdOverlay.classList.remove('active');
     this.hidingWardrobe = null;
     this.isJumpscaring = false;
     this.camera.fov = 70;
@@ -2299,6 +2760,7 @@ export class GameEngine {
         this.enteredHouseOnce = true;
         if (!this.prayedBeforeEntering && !this.isTutorial) {
           this.disrespectedShrine = true;
+          this.ghostCtrl.spiritDisrespected = true;
           this.audio.play('presence', 0.75);
           this.showToast(
             'คุณเข้าเรือนร้างโดยไม่ไหว้ขอขมาศาลพระภูมิ! อาถรรพ์แรงขึ้นและขวัญจะตกเร็วกว่าปกติ',
@@ -3065,7 +3527,26 @@ export class GameEngine {
     } else if (this.state.phase === 'hub') {
       this.updateHubPlayer(dt, time);
       this.updateHubInteractRaycast();
-      this.audio.updateAmbience(dt, true, 100, false);
+      this.audio.updateListener(this.playerPos.x, this.camera.position.y, this.playerPos.z, this.yaw, this.pitch);
+      this.audio.updateAmbience(dt, true, 100, false, false);
+      if (this.net.isConnected()) {
+        this.updateRemoteAvatars(dt);
+        this.netSyncAccum += dt;
+        if (this.netSyncAccum >= 0.065) {
+          this.netSyncAccum = 0;
+          this.net.sendLocalPlayerState({
+            x: this.playerPos.x,
+            y: this.playerPos.y,
+            z: this.playerPos.z,
+            yaw: this.yaw,
+            phase: 'hub',
+            lanternLit: false,
+            alive: true,
+            spectator: false,
+            activeTool: 'lantern',
+          });
+        }
+      }
     } else if (this.state.phase === 'playing') {
       this.updateWeather(dt, time);
 
@@ -3080,6 +3561,23 @@ export class GameEngine {
       this.updateDoors(dt);
       this.updateMonkGuide(dt, time);
       this.updateInteractRaycast();
+      this.audio.updateListener(this.playerPos.x, this.camera.position.y, this.playerPos.z, this.yaw, this.pitch);
+
+      // Freezing Cold Breath & Frost Vignette inside the Haunted Room!
+      const inHauntedRoom =
+        !this.isSpectator &&
+        this.playerRoom !== 'yard' &&
+        this.ghostCtrl.hauntedRoom &&
+        this.playerRoom === this.ghostCtrl.hauntedRoom.id;
+      this.elColdOverlay.classList.toggle('active', inHauntedRoom);
+      this.tools.updateColdBreath(dt, inHauntedRoom, () => {
+        this.audio.play('inhale', 0.24, 0.92 + Math.random() * 0.12);
+        if (!this.coldBreathNoticed) {
+          this.coldBreathNoticed = true;
+          this.showToast('ลมหายใจของคุณกลายเป็นไอเย็น... ห้องนี้เย็นยะเยือกผิดปกติ!', true);
+          this.addLog(`สัมผัสได้ถึงไอเย็นผิดปกติใน${this.ghostCtrl.hauntedRoom.name}`);
+        }
+      });
 
       // Eerie rattling on Thai Ghost Jar (หม้อแม่นาค) when ghost is angry or nearby
       if (this.world.ghostJar) {
@@ -3092,7 +3590,7 @@ export class GameEngine {
           : 0.9 + Math.sin(time * 6) * 0.35;
       }
 
-      if (!this.isFainting) {
+      if (!this.isFainting && !this.isSpectator) {
         const isUsingMirror = this.state.players.local.isUsingMirror;
         this.tools.update(
           dt,
@@ -3112,69 +3610,134 @@ export class GameEngine {
           }
         );
 
-        const diffCfg = getDifficultyConfig(this.profileMgr.profile.difficulty);
-        const activityMult = (this.disrespectedShrine ? 1.25 : 1.0) * diffCfg.activityMult;
-        this.ghostCtrl.update(
-          dt,
-          time,
-          this.playerPos,
-          this.yaw,
-          this.playerRoom,
-          this.sanity,
-          this.isSprinting,
-          isUsingMirror,
-          this.isBetweenLegs,
-          this.hidingWardrobe !== null,
-          activityMult,
-          this.world,
-          this.tools,
-          this.audio,
-          {
-            onToast: (m, sp) => this.showToast(m, sp),
-            onLog: (entry) => this.addLog(entry),
-            onSanityDrop: (amt) => {
-              const lo = getLoadoutConfig(this.profileMgr.profile.loadout);
-              const ch = this.profileMgr.getCharmModifiers();
-              const minS = this.isTutorial ? 48 : 0;
-              this.sanity = Math.max(minS, this.sanity - amt * lo.sanityDrainMult * ch.sanityDrainMult);
-              this.elDamageFlash.classList.add('flash');
-              setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
-            },
-            onPlayerCaught: () => {
-              if (this.takrutActive) {
-                this.takrutActive = false;
-                this.ghostCtrl.repelHunt(this.world, this.audio);
-                this.elHuntOverlay.classList.remove('active');
-                this.sanity = Math.min(100, this.sanity + 20);
-                this.elDamageFlash.classList.add('flash');
-                setTimeout(() => this.elDamageFlash.classList.remove('flash'), 360);
-                this.updateCharmHud();
-                this.showToast(
-                  'เปรี๊ยะ!! ตะกรุดโทนพ่อครูขาดรับเคราะห์แทน! พลังอาคมดีดวิญญาณร้ายกระเด็นถอยไป (+20% ขวัญ)',
-                  false
-                );
-                this.addLog('ตะกรุดโทนพ่อครูรับเคราะห์แทนตอนโดนผีจับ!');
-                return;
+        // Co-op Client follows Host-authoritative Ghost snapshot; Solo & Host run full Ghost AI!
+        if (this.net.isClient()) {
+          if (this.latestRemoteGhost) {
+            const wasHunting = this.ghostCtrl.isHunting;
+            this.ghostCtrl.applyRemoteSnapshot(this.latestRemoteGhost, dt, time, this.playerPos, this.audio);
+            if (wasHunting !== this.ghostCtrl.isHunting) {
+              this.state.isHunting = this.ghostCtrl.isHunting;
+              this.elHuntOverlay.classList.toggle('active', this.ghostCtrl.isHunting);
+              const front = this.world.doors.find((d) => d.id === 'front');
+              if (front) front.lockedForHunt = this.ghostCtrl.isHunting;
+            }
+            // Local catch check for Co-op Clients during Host's Hunt
+            if (
+              this.ghostCtrl.isHunting &&
+              this.playerRoom !== 'yard' &&
+              !(this.hidingWardrobe && !this.tools.lanternLit)
+            ) {
+              const distG = Math.hypot(
+                this.playerPos.x - this.ghostCtrl.root.position.x,
+                this.playerPos.z - this.ghostCtrl.root.position.z
+              );
+              if (distG < 1.25) {
+                if (this.takrutActive) {
+                  this.takrutActive = false;
+                  this.sanity = Math.min(100, this.sanity + 20);
+                  this.updateCharmHud();
+                  this.showToast('เปรี๊ยะ!! ตะกรุดโทนพ่อครูรับเคราะห์แทนคุณไว้ได้ (+20% ขวัญ)!', false);
+                } else {
+                  this.startJumpscare();
+                }
               }
-              this.startJumpscare();
-            },
-            onHuntStateChange: (hunting) => {
-              this.state.isHunting = hunting;
-              if (hunting) {
-                this.isBetweenLegs = false;
-                this.elBtnMobileLegs.classList.remove('active');
-              }
-              this.elHuntOverlay.classList.toggle('active', hunting);
-            },
+            }
           }
-        );
+        } else {
+          const diffCfg = getDifficultyConfig(this.profileMgr.profile.difficulty);
+          const activityMult = (this.disrespectedShrine ? 1.25 : 1.0) * diffCfg.activityMult;
+          this.ghostCtrl.update(
+            dt,
+            time,
+            this.playerPos,
+            this.yaw,
+            this.playerRoom,
+            this.sanity,
+            this.isSprinting,
+            isUsingMirror,
+            this.isBetweenLegs,
+            this.hidingWardrobe !== null,
+            activityMult,
+            this.world,
+            this.tools,
+            this.audio,
+            {
+              onToast: (m, sp) => this.showToast(m, sp),
+              onLog: (entry) => this.addLog(entry),
+              onSanityDrop: (amt) => {
+                const lo = getLoadoutConfig(this.profileMgr.profile.loadout);
+                const ch = this.profileMgr.getCharmModifiers();
+                const minS = this.isTutorial ? 48 : 0;
+                this.sanity = Math.max(minS, this.sanity - amt * lo.sanityDrainMult * ch.sanityDrainMult);
+                this.elDamageFlash.classList.add('flash');
+                setTimeout(() => this.elDamageFlash.classList.remove('flash'), 220);
+              },
+              onPlayerCaught: () => {
+                if (this.takrutActive) {
+                  this.takrutActive = false;
+                  this.ghostCtrl.repelHunt(this.world, this.audio);
+                  this.elHuntOverlay.classList.remove('active');
+                  this.sanity = Math.min(100, this.sanity + 20);
+                  this.elDamageFlash.classList.add('flash');
+                  setTimeout(() => this.elDamageFlash.classList.remove('flash'), 360);
+                  this.updateCharmHud();
+                  this.showToast(
+                    'เปรี๊ยะ!! ตะกรุดโทนพ่อครูขาดรับเคราะห์แทน! พลังอาคมดีดวิญญาณร้ายกระเด็นถอยไป (+20% ขวัญ)',
+                    false
+                  );
+                  this.addLog('ตะกรุดโทนพ่อครูรับเคราะห์แทนตอนโดนผีจับ!');
+                  return;
+                }
+                this.startJumpscare();
+              },
+              onHuntStateChange: (hunting) => {
+                this.state.isHunting = hunting;
+                if (hunting) {
+                  this.isBetweenLegs = false;
+                  this.elBtnMobileLegs.classList.remove('active');
+                }
+                this.elHuntOverlay.classList.toggle('active', hunting);
+              },
+            }
+          );
+
+          if (this.net.isHost()) {
+            this.ghostSyncAccum += dt;
+            if (this.ghostSyncAccum >= 0.07) {
+              this.ghostSyncAccum = 0;
+              this.net.sendGhostSync(this.ghostCtrl.getSyncSnapshot());
+            }
+          }
+        }
+      } else if (this.isSpectator && this.net.isClient() && this.latestRemoteGhost) {
+        this.ghostCtrl.applyRemoteSnapshot(this.latestRemoteGhost, dt, time, this.playerPos, this.audio);
+      }
+
+      if (this.net.isConnected()) {
+        this.updateRemoteAvatars(dt);
+        this.netSyncAccum += dt;
+        if (this.netSyncAccum >= 0.065) {
+          this.netSyncAccum = 0;
+          this.net.sendLocalPlayerState({
+            x: this.playerPos.x,
+            y: this.playerPos.y,
+            z: this.playerPos.z,
+            yaw: this.yaw,
+            phase: 'playing',
+            lanternLit: this.tools.lanternLit,
+            alive: !this.isSpectator && !this.isFainting,
+            spectator: this.isSpectator,
+            activeTool: this.tools.activeTool,
+          });
+        }
       }
 
       this.audio.updateAmbience(
         dt,
         this.playerRoom === 'yard',
         this.sanity,
-        this.ghostCtrl.isHunting
+        this.ghostCtrl.isHunting,
+        inHauntedRoom
       );
       this.updateHotbarUI();
       this.updateHudCounters();
